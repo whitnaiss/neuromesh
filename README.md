@@ -10,9 +10,11 @@ Barabási–Albert, modular, Yeo-based SBM) affect information propagation, cons
 cross-network integration, robustness and cost in networks of open-source LLM agents whose
 roles follow the Yeo 7-network brain parcellation.
 
-> **Status (Nov 19):** graphs, roles and node removal (Track A) and tasks, single-agent baseline and
-> evaluation (Track C) are implemented and tested. The LLM client and round engine (Track B) and the
-> experiment runner (Track D) are in progress; until they land, `neuromesh run` supports `--dry-run` only.
+> **Status (Dec 1):** graphs, roles and node removal (Track A) and tasks, single-agent baseline,
+> evaluation and report analysis (Track C) are implemented and tested. `hpc/` holds Track D's Explorer
+> scripts and a standalone neighbour-only consensus prototype on Qwen3-8B. The round engine (Track B)
+> and the experiment runner (Track D) are in progress; until they land, `neuromesh run` supports
+> `--dry-run` only.
 
 ## Setup
 
@@ -55,6 +57,14 @@ covariate regression and figures in about 15 s):
 
 ```bash
 python -m neuromesh.evaluation.pilot --out results/pilot_reference
+```
+
+**Core analysis** for the report (summary tables with 95% CIs, regressions, four figures as PNG + PDF):
+
+```bash
+python -m neuromesh.evaluation.analysis --runs results/runs.parquet --calls results/calls.parquet \
+    --baseline results/baseline_n14/baseline.csv --out results/analysis
+python -m neuromesh.evaluation.prototype hpc/results/* --out results/prototype_scores.csv
 ```
 
 Task definitions, agent state fields, metrics and the log format are in [docs/track_c.md](docs/track_c.md).

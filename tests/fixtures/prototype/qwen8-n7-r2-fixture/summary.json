@@ -1,0 +1,17 @@
+{
+  "model": "qwen8",
+  "N": 7,
+  "rounds": 2,
+  "final_votes": [
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    1
+  ],
+  "final_agreement": 0.8571428571428571,
+  "convergence_round": null,
+  "experiment_seconds_excluding_model_load": 21.5
+}
