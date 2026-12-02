@@ -48,8 +48,10 @@ def load_run(exp_dir: Path) -> dict:
     summary = read_json(exp_dir / "summary.json") or {}
     validity = summary.get("validity") or {}
     baseline = (summary.get("baseline") or {}).get("scores") or {}
+    exp_id, uid = config.get("exp_id", exp_dir.name), config.get("run_uid") or "nouid"
     meta = {
-        "exp_id": config.get("exp_id", exp_dir.name), "run_uid": config.get("run_uid"),
+        # unique per execution: two teammates' copies of one condition never pool their calls
+        "run_id": f"{exp_id}@{uid[:8]}", "exp_id": exp_id, "run_uid": uid,
         "dir": str(exp_dir), "archived": ".archived-" in exp_dir.name,
         "model": (config.get("profile") or {}).get("name"), "evidence": config.get("evidence"),
         "weights_id": (config.get("identity") or {}).get("model", {}).get("weights_id"),
@@ -75,11 +77,11 @@ def load_run(exp_dir: Path) -> dict:
     removal = (RemovalSpec(mode=spec["removal_mode"], fraction=spec["removal_fraction"])
                if spec.get("removal_mode") else None)
     result = RunResult(
-        run_id=meta["exp_id"], topology=spec["topology"], n=int(spec["n"]), task=spec["task"],
+        run_id=meta["run_id"], topology=spec["topology"], n=int(spec["n"]), task=spec["task"],
         seed=int(spec["seed"]), removal=removal,
         wall_clock_s=float((summary.get("timing") or {}).get("engine_wall_s") or 0.0),
         calls=[rec for c in sorted(calls, key=lambda c: (c.round, c.node_id))
-               for rec in c.call_records(meta["exp_id"])],
+               for rec in c.call_records(meta["run_id"])],
         final_answers={int(k): v for k, v in (summary.get("final_answers") or {}).items()},
     )
     out.update(result=result, instance=instance)
@@ -141,7 +143,9 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
         runs.to_json(out / "runs.jsonl", orient="records", lines=True)
         calls.to_json(out / "calls.jsonl", orient="records", lines=True)
         meta = pd.DataFrame([x["meta"] for x in finished])
-        metrics = compute_metrics(runs, calls).merge(meta, left_on="run_id", right_on="exp_id")
+        metrics = compute_metrics(runs, calls).merge(meta, on="run_id")
+        duplicated = metrics["exp_id"].duplicated(keep=False)
+        metrics["replicate_of_same_condition"] = duplicated
         metrics.to_csv(out / "metrics.csv", index=False)
         valid = metrics[metrics["scientifically_valid"]]
         by = ("evidence", "model", "task", "topology", "n", "removal_mode", "removal_fraction")

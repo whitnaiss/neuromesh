@@ -220,6 +220,34 @@ def _print_plan(specs, profile, results_dir: Path) -> None:
         print(f"  [{state}] {spec.exp_id(profile)} -> {d}")
 
 
+def _all_finished(specs, profile, results_dir: Path) -> bool:
+    """True if every experiment finished under the *same* identity (checked without the
+    model; only the weights fingerprint needs the loaded model and is not compared here).
+    Any mismatch returns False so the normal path reports it."""
+    from neuromesh.runner.experiment import DONE, build_conditions, experiment_dir
+    from neuromesh.runner.spec import (
+        graph_record,
+        identity,
+        identity_diff,
+        instance_record,
+        sha256_json,
+    )
+    from neuromesh.runner.storage import read_json
+
+    for spec in specs:
+        d = experiment_dir(results_dir, spec, profile)
+        if (read_json(d / "summary.json") or {}).get("status") not in DONE:
+            return False
+        stored = (read_json(d / "config.json") or {}).get("identity") or {}
+        graph, instance = build_conditions(spec)
+        weights = (stored.get("model") or {}).get("weights_id", "")
+        now = identity(spec, profile, weights, sha256_json(graph_record(graph)),
+                       sha256_json(instance_record(instance)))
+        if identity_diff(stored, now):
+            return False
+    return True
+
+
 def _execute(args) -> int:
     from neuromesh.llm.base import LLMInfrastructureError
     from neuromesh.llm.profiles import get_profile, make_client
@@ -229,6 +257,10 @@ def _execute(args) -> int:
     started = time.time()
     if args.command == "run" and not args.model:
         args.model = load_config(args.config).llm.profile_name()
+        if not args.model and args.dry_run:  # config names no model yet: count only
+            cfg = load_config(args.config)
+            print(f"{cfg.name}: {len(cfg.matrix())} runs")
+            return EXIT_OK
     if not args.model:
         print("error: choose a model with --model or MODEL=... (mock, qwen8, ollama:<tag>)",
               file=sys.stderr)
@@ -246,6 +278,12 @@ def _execute(args) -> int:
           f"{results_dir}")
     if args.dry_run:
         _print_plan(specs, profile, results_dir)
+        return EXIT_OK
+    if not args.force_new and _all_finished(specs, profile, results_dir):
+        # e.g. the next job of a chain after the experiment finished: no GPU time wasted
+        print(f"all {len(specs)} experiment(s) already finished; nothing to run "
+              "(model not loaded)")
+        print("NEUROMESH SUMMARY " + json.dumps({"skipped": len(specs), "not_started": 0}))
         return EXIT_OK
 
     stop = _stop_control(args, started)
@@ -360,10 +398,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command in ("run", "run-one"):
-        if args.command == "run" and args.dry_run and not args.model:
-            cfg = load_config(args.config)
-            print(f"{cfg.name}: {len(cfg.matrix())} runs")
-            return EXIT_OK
         return _execute(args)
     if args.command == "status":
         from neuromesh.runner.status import (

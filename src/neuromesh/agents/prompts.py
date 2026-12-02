@@ -20,7 +20,11 @@ import json
 
 from neuromesh.contracts import INPUT_ROLE, MAX_MESSAGE_WORDS, READOUT_ROLE, YEO7
 
-PROMPT_VERSION = "nm-prompt-v1"
+#: History: v1 (Dec 2) -> v2: in local Qwen2.5-7B runs, agents that had received nothing
+#: invented fact codes in round 1 (copying the shape of the populated example state) and the
+#: invented codes spread. v2 states that an agent with nothing received reports an empty
+#: state and shows that case first in the examples. v1 runs are kept and labelled by version.
+PROMPT_VERSION = "nm-prompt-v2"
 DATA_MARKER = "ROUND_DATA_JSON: "
 
 ROLE_LABEL = {
@@ -62,7 +66,9 @@ TASK_RULES = {
         "agents. Goal: by the last round every agent, and above all every Frontoparietal "
         "agent, knows all five codes exactly. Keep every fact you know in state.facts. "
         "Only include codes you actually received, from your private information or from a "
-        "message; never guess or alter a code. Pass the facts you know on to your neighbours."
+        "message; never guess, invent or alter a code. Until you receive a fact, leave it "
+        "out: an agent that has received nothing reports {\"facts\": {}}. Pass the facts you "
+        "know on to your neighbours."
     ),
     "consensus": (
         "Every agent starts with a private vote, 0 or 1. Goal: by the last round all agents "
@@ -75,7 +81,8 @@ TASK_RULES = {
         "that only its own agents know at the start. Goal: by the last round every "
         "Frontoparietal agent knows all seven values and their sum. Keep every value you know "
         "in state.values and the sum of the values you know in state.sum. Only include values "
-        "you actually received; never guess. Share the values you know with your neighbours."
+        "you actually received; never guess or invent a value. Share the values you know with "
+        "your neighbours."
     ),
 }
 
@@ -85,10 +92,13 @@ STATE_FORMAT = {
     "aggregation": '"state": {"values": {"<network>": <integer>, ...}, "sum": <integer>}',
 }
 
-EXAMPLE_STATE = {
-    "fact_propagation": '{"facts": {"F2": "<code>", "F5": "<code>"}}',
-    "consensus": '{"vote": <0 or 1>}',
-    "aggregation": '{"values": {"visual": <integer>, "limbic": <integer>}, "sum": <integer>}',
+#: Example states, shown in this order. The first fact-propagation example is the empty
+#: state (see the v2 note on PROMPT_VERSION); no example contains real-looking values.
+EXAMPLE_STATES = {
+    "fact_propagation": [("before you have received any fact", '{"facts": {}}'),
+                         ("after receiving F2", '{"facts": {"F2": "<the code you received>"}}')],
+    "consensus": [("", '{"vote": <0 or 1>}')],
+    "aggregation": [("", '{"values": {"<network>": <integer>, ...}, "sum": <integer>}')],
 }
 
 
@@ -145,10 +155,12 @@ def system_prompt(
         f'- "messages": maps a recipient to the text it receives. {routing} '
         f"Each message has at most {max_words} words.",
         f"- {STATE_FORMAT[task]}",
-        f'Example reply: {{"messages": {example_msgs}, "state": {EXAMPLE_STATE[task]}}}',
-        "Replace every <...> with real values. No markdown, no code fences, no text outside "
-        "the JSON object.",
     ]
+    for label, state in EXAMPLE_STATES[task]:
+        head = f"Example reply ({label}):" if label else "Example reply:"
+        lines.append(f'{head} {{"messages": {example_msgs}, "state": {state}}}')
+    lines.append("Replace every <...> with real values you know. No markdown, no code fences, "
+                 "no text outside the JSON object.")
     return "\n".join(lines)
 
 
@@ -180,7 +192,8 @@ def round_message(data: dict, style: str = "standard") -> str:
     r, total = data["round"], data["rounds_total"]
     head = f"Round {r} of {total}."
     if r == 1:
-        head += " No messages yet: this is the first round."
+        head += (" No messages yet: this is the first round, so you know only your private "
+                 "information.")
     elif r == total:
         head += " This is the last round: your state now is your final answer."
     if not data["your_previous_reply_was_valid"]:

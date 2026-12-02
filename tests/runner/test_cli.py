@@ -40,6 +40,17 @@ def test_run_one_then_skip(tmp_path, capsys):
     assert summary["status"] == "completed" and summary["baseline"]["scores"]["parse_ok"] == 1.0
 
 
+def test_finished_experiments_skip_without_loading_the_model(tmp_path, capsys, monkeypatch):
+    assert main([*ONE, "--results-dir", str(tmp_path)]) == 0
+
+    def must_not_load(*args, **kwargs):
+        raise AssertionError("the model must not be loaded for finished experiments")
+
+    monkeypatch.setattr("neuromesh.llm.profiles.make_client", must_not_load)
+    assert main([*ONE, "--results-dir", str(tmp_path)]) == 0
+    assert "model not loaded" in capsys.readouterr().out
+
+
 def test_dry_run_writes_nothing(tmp_path, capsys):
     assert main([*ONE, "--results-dir", str(tmp_path), "--dry-run"]) == 0
     assert "[new] mock_consensus_er_n014_r08_s0" in capsys.readouterr().out
@@ -100,6 +111,20 @@ def test_manifest_with_shards_status_and_report(tmp_path, capsys):
         key = summary["primary_metric"]
         assert row[key] == pytest.approx(summary["primary_score"])
     assert (out / "fig_scaling_mock.png").is_file() and (out / "summary.csv").is_file()
+
+
+def test_report_keeps_teammates_copies_of_one_condition_apart(tmp_path):
+    alice, bob = tmp_path / "alice", tmp_path / "bob"
+    for results in (alice, bob):
+        assert main([*ONE, "--results-dir", str(results)]) == 0
+    out = tmp_path / "merged"
+    assert main(["report", str(alice), str(bob), "--out", str(out)]) == 0
+    import pandas as pd
+
+    metrics = pd.read_csv(out / "metrics.csv")
+    assert len(metrics) == 2 and metrics["run_id"].nunique() == 2
+    assert list(metrics["n_calls"]) == [14 * 8, 14 * 8]  # not pooled into one run
+    assert metrics["replicate_of_same_condition"].all()
 
 
 def test_manifest_deadline_then_resume(tmp_path, capsys):

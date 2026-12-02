@@ -125,9 +125,12 @@ def _check_model(add, args) -> None:
             import transformers
 
             cuda = torch.cuda.is_available()
-            add("PASS" if cuda else "FAIL", "cuda",
+            in_job = bool(os.environ.get("SLURM_JOB_ID"))
+            level = "PASS" if cuda else ("FAIL" if in_job else "INFO")
+            add(level, "cuda",
                 f"torch {torch.__version__}, transformers {transformers.__version__}, "
-                + (torch.cuda.get_device_name(0) if cuda else "no GPU visible (use a GPU job)"))
+                + (torch.cuda.get_device_name(0) if cuda else
+                   "no GPU visible" + ("" if in_job else " (expected on a login node)")))
         except ImportError as exc:
             add("FAIL", "torch/transformers", str(exc))
     elif profile.backend == "ollama":

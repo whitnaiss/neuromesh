@@ -1,0 +1,12 @@
+# Local development pilot with a small model already installed in Ollama.
+# Development/integration evidence only -- NOT the study's Qwen3-8B results.
+#   OLLAMA_HOST=http://127.0.0.1:11434 neuromesh run configs/local_pilot.yaml
+name: local_pilot
+topologies: [er, ws, ba, modular, yeo_sbm]
+scales: [7, 14]
+tasks: [fact_propagation, consensus, aggregation]
+seeds: [0]
+rounds: 10
+llm:
+  backend: ollama
+  model: ollama:qwen2.5:7b
