@@ -77,6 +77,7 @@ Useful variations:
 ```bash
 MODEL=qwen8 TASK=aggregation TOPOLOGY=ba N_AGENTS=112 SEED=0 REMOVAL=targeted:0.3 sbatch run.sbatch  # robustness
 MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch   # several experiments, one job
+MODEL=qwen8 CONFIG=../configs/core.yaml,../configs/n112_s012.yaml SHARD=1/2 sbatch run.sbatch  # configs in order
 MODEL=qwen8 TASK=consensus TOPOLOGY=ws N_AGENTS=14 DRY_RUN=1 bash run.sbatch    # check only, no job, no GPU
 MODEL=qwen8 TASK=consensus TOPOLOGY=ws N_AGENTS=14 sbatch --test-only run.sbatch # Slurm check, no job
 FORCE_NEW=1 MODEL=qwen8 TASK=consensus TOPOLOGY=er N_AGENTS=7 sbatch run.sbatch  # redo: old folder archived
@@ -127,10 +128,26 @@ cd hpc
 JOBS=2 MODEL=qwen8 TASK=consensus TOPOLOGY=ba N_AGENTS=112 ROUNDS=10 SEED=2 ./submit_chain.sh
 ```
 
-It counts your jobs in the queue and refuses to go above 4. It then submits `JOBS` copies of the
-same command, each waiting for the previous one (`--dependency=afterok`). The first job runs until
-its time is nearly up and checkpoints; the second resumes from there. If the experiment is already
-finished, later jobs exit within seconds without loading the model. *Not yet run on Explorer.*
+It counts your jobs in the queue and refuses to go above 4 (`MAX_JOBS`). It then submits `JOBS`
+copies of the same command, each waiting for the previous one (`--dependency=afterok`). The first
+job runs until its time is nearly up and checkpoints; the second resumes from there. If the
+experiment is already finished, later jobs exit within seconds without loading the model. Used
+for all the study chains since Dec 2 (with `CONFIG=... SHARD=k/2`).
+
+**Self-continuing chain (opt-in, `RESUBMIT=k`).** Because only 4 jobs may wait in `sharing`, a
+fixed chain holds at most about 2 hours of work, so someone has to resubmit after every job.
+With `RESUBMIT=k` you submit one job instead, and each job, when it ends, submits the next one
+itself, at most `k` times:
+
+```bash
+RESUBMIT=12 MODEL=qwen8 CONFIG=../configs/core.yaml SHARD=1/2 BATCH_SIZE=16 \
+  ./submit_chain.sh -t 01:00:00 --exclude=d4046 -J nm-core-1
+```
+
+A job only submits the next one when that is clearly safe: it was not cancelled, Python did not
+fail, work is left, the job made progress, and no next job is waiting already. Otherwise it
+writes `resubmit: the chain ends here: <reason>` in its log. `scancel` on the running or waiting
+job stops the chain. Tested locally with fake Slurm commands (22 tests); *not yet run on Explorer.*
 
 ### 2.5 `neuromesh report` — tables and figures (on a computer with pandas)
 

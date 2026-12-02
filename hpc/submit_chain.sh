@@ -10,10 +10,21 @@
 #   the time limit exits 0, so the chain continues; a crash or a hard TIMEOUT stops it).
 #   DEPENDENCY=afterany also continues after a hard TIMEOUT.
 # * A job that finds the experiment already finished exits at once without loading the model.
-# * Never resubmits itself; stops at the first sbatch error and lists what was accepted.
+# * Stops at the first sbatch error and lists what was accepted.
+# * Never resubmits itself, unless you ask for a bounded chain with RESUBMIT=k: then ONE job is
+#   submitted, and each job submits at most one follow-up when it ends (k follow-ups in all),
+#   with the same extra sbatch options; see run.sbatch for when a chain stops by itself.
+#   RESUBMIT=12 MODEL=qwen8 CONFIG=../configs/core.yaml SHARD=1/2 ./submit_chain.sh -t 01:00:00
 # Extra sbatch options can be given as arguments, e.g. ./submit_chain.sh -t 00:40:00
 set -euo pipefail
 cd "$(dirname "$0")"
+RESUBMIT="${RESUBMIT:-0}"
+[[ "$RESUBMIT" =~ ^[0-9]+$ ]] || { echo "RESUBMIT must be a whole number" >&2; exit 2; }
+if [ "$RESUBMIT" != 0 ]; then
+  JOBS="${JOBS:-1}"
+  [ "$JOBS" = 1 ] || { echo "with RESUBMIT use JOBS=1: each job submits its own follow-up" >&2; exit 2; }
+  export RESUBMIT RESUBMIT_ARGS="${RESUBMIT_ARGS:-$*}"  # the follow-ups reuse these options
+fi
 JOBS="${JOBS:-2}"
 MAX_JOBS="${MAX_JOBS:-4}"
 DEPENDENCY="${DEPENDENCY:-afterok}"

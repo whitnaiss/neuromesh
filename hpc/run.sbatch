@@ -16,7 +16,14 @@
 #   MODEL=qwen8 TASK=consensus TOPOLOGY=ws N_AGENTS=7 ROUNDS=10 SEED=0 sbatch run.sbatch
 #   MODEL=qwen8 TASK=aggregation TOPOLOGY=ba N_AGENTS=112 SEED=0 REMOVAL=targeted:0.3 sbatch run.sbatch
 #   MODEL=qwen8 CONFIG=../configs/core.yaml SHARD=1/4 sbatch run.sbatch   # a sequential manifest
+#   MODEL=qwen8 CONFIG=../configs/core.yaml,../configs/n112_s012.yaml SHARD=1/2 sbatch run.sbatch
+#                                                    # several manifests, one after the other
 #   MODEL=mock TASK=consensus TOPOLOGY=er DRY_RUN=1 bash run.sbatch       # validate, no GPU
+#
+# Bounded chain (opt-in): RESUBMIT=k lets the job submit ONE follow-up when it ends (which may
+#   submit k-1 more, ...), with the sbatch options given in RESUBMIT_ARGS; it stops on a failure,
+#   scancel, no progress, nothing left, or a follow-up already queued. Start one with
+#   `RESUBMIT=k ./submit_chain.sh <sbatch options>` (see hpc/README.md).
 #
 # Legacy scripts (unchanged behaviour when TASK/TOPOLOGY/CONFIG are not set):
 #   sbatch run.sbatch                                  # Qwen3-8B ring prototype (N=7, 1 round)
@@ -24,7 +31,8 @@
 #   SCRIPT=example_agents.py sbatch run.sbatch         # Solver/Critic demo
 #
 # Overrides (all optional): RESULTS_DIR, FORCE_NEW=1, FORCE_UNLOCK=1, BASELINE=0, REMOVAL,
-#   BATCH_SIZE, MAX_RETRIES, SAFETY_MARGIN_S, MIN_VALID_RATE, SHARD, TIME_BUDGET_MIN,
+#   BATCH_SIZE, MAX_RETRIES, SAFETY_MARGIN_S, MIN_VALID_RATE, SHARD, TIME_BUDGET_MIN, LIMIT,
+#   RESUBMIT, RESUBMIT_ARGS, RESUBMIT_MIN_RUN_S, RESUBMIT_RETRY_S,
 #   NEUROMESH_PYTHON, NEUROMESH_RUNTIME_DIR, NEUROMESH_MODELS_DIR, NEUROMESH_HF_HOME,
 #   NEUROMESH_PYDEPS, NEUROMESH_MODULES, NEUROMESH_HPC_DIR.
 # Partition/GPU/time: pass them to sbatch, e.g. `sbatch -t 00:30:00 run.sbatch`.
@@ -107,7 +115,11 @@ fi
 # ------------------------------------------------------------------ scientific runner
 [ -z "${SCRIPT:-}" ] || die "SCRIPT selects a legacy script; do not combine it with TASK/TOPOLOGY/CONFIG"
 PYDEPS=$(abspath "${NEUROMESH_PYDEPS:-$RUNTIME_DIR/pydeps}")  # made by setup_runner.sbatch
-export PYTHONPATH="$REPO_ROOT/src${PYDEPS:+:$PYDEPS}${PYTHONPATH:+:$PYTHONPATH}"
+NM_PATH="$REPO_ROOT/src${PYDEPS:+:$PYDEPS}"
+case "${PYTHONPATH:-}" in  # a RESUBMIT follow-up inherits it already set
+  "$NM_PATH"|"$NM_PATH":*) ;;
+  *) export PYTHONPATH="$NM_PATH${PYTHONPATH:+:$PYTHONPATH}" ;;
+esac
 if ! missing=$("$PY" - <<'PYCHECK'
 import importlib.util
 missing = [m for m in ("networkx", "numpy", "pydantic", "yaml") if importlib.util.find_spec(m) is None]
@@ -132,15 +144,116 @@ ARGS+=(--safety-margin-s "${SAFETY_MARGIN_S:-180}")
 
 if [ -n "${CONFIG:-}" ]; then
   [ -z "${TASK:-}${TOPOLOGY:-}" ] || die "use either CONFIG or TASK/TOPOLOGY, not both"
-  CONFIG=$(abspath "$CONFIG")
-  [ -f "$CONFIG" ] || die "CONFIG file not found: $CONFIG"
+  IFS=', ' read -r -a CONFIG_LIST <<< "$CONFIG"  # one file, or several in order: a.yaml,b.yaml
+  CONFIGS=()
+  for c in "${CONFIG_LIST[@]}"; do
+    [ -n "$c" ] || continue
+    c=$(abspath "$c")
+    [ -f "$c" ] || die "CONFIG file not found: $c"
+    CONFIGS+=("$c")
+  done
+  [ "${#CONFIGS[@]}" -gt 0 ] || die "CONFIG names no file"
   [ -n "${SHARD:-}" ] && ARGS+=(--shard "$SHARD")
-  CMD=(run "$CONFIG" "${ARGS[@]}")
+  CMD=(run "${CONFIGS[@]}" "${ARGS[@]}")
 else
   [ -n "${TASK:-}" ] && [ -n "${TOPOLOGY:-}" ] || die "set both TASK and TOPOLOGY (or CONFIG=...)"
   CMD=(run-one --task "$TASK" --topology "$TOPOLOGY" --n "${N_AGENTS:-7}"
        --rounds "${ROUNDS:-10}" --seed "${SEED:-0}" "${ARGS[@]}")
   [ -n "${REMOVAL:-}" ] && CMD+=(--removal "$REMOVAL")
 fi
+CHECK=("${CMD[@]}" --dry-run)  # the same experiments, only listed (used by RESUBMIT below)
+if [ -n "${LIMIT:-}" ]; then
+  [ -n "${CONFIG:-}" ] || die "LIMIT works with CONFIG only"
+  CMD+=(--limit "$LIMIT")
+fi
 echo "command: $PY -m neuromesh ${CMD[*]}"
-exec "$PY" -m neuromesh "${CMD[@]}"
+
+RESUBMIT="${RESUBMIT:-0}"
+[[ "$RESUBMIT" =~ ^[0-9]+$ ]] || die "RESUBMIT must be a whole number (follow-up jobs this chain may still submit)"
+if [ "$RESUBMIT" = 0 ] || [ -z "${SLURM_JOB_ID:-}" ] || [ "$DRY_RUN" = 1 ]; then
+  exec "$PY" -m neuromesh "${CMD[@]}"
+fi
+
+# ------------------------------------------------------------------ RESUBMIT: bounded chain
+# Runs the command, then submits at most ONE follow-up job (afterany on this job, RESUBMIT-1,
+# the sbatch options in RESUBMIT_ARGS) and only if: no SIGTERM (scancel or time limit), exit
+# code 0 or 3 (3 = some experiments locked by another job), work left, progress made (fewer
+# unfinished experiments, or at least RESUBMIT_MIN_RUN_S seconds of running) and no follow-up
+# already queued. FORCE_NEW/FORCE_UNLOCK are never passed on.
+MIN_RUN_S="${RESUBMIT_MIN_RUN_S:-1200}"
+RETRY_S="${RESUBMIT_RETRY_S:-10}"  # pause before retrying squeue/sbatch (brief Slurm errors happen)
+unfinished() {  # how many of this command's experiments are unfinished (reads status files only)
+  local out
+  out=$("$PY" -m neuromesh "${CHECK[@]}" 2>/dev/null) \
+    || { sleep "$RETRY_S"; out=$("$PY" -m neuromesh "${CHECK[@]}" 2>/dev/null); } \
+    || { echo "?"; return 0; }
+  printf '%s\n' "$out" | awk '/^  \[[a-z_]+\] / { if ($1 != "[completed]" && $1 != "[invalid_output]") n++ } END { print n + 0 }'
+}
+successor_queued() {  # 0: a queued job already waits for this one; 1: none; 2: cannot tell
+  local deps
+  deps=$(squeue -h -u "${USER:-$(id -un)}" -o "%E" 2>/dev/null) \
+    || { sleep "$RETRY_S"; deps=$(squeue -h -u "${USER:-$(id -un)}" -o "%E" 2>/dev/null); } \
+    || return 2
+  if printf '%s\n' "$deps" | grep -qE ":${SLURM_JOB_ID}([(_,?]|$)"; then return 0; fi
+  return 1
+}
+submit_follow_up() {
+  sbatch --parsable --dependency="afterany:$SLURM_JOB_ID" \
+    --export="ALL,RESUBMIT=$next,FORCE_NEW=0,FORCE_UNLOCK=0" \
+    "${EXTRA[@]}" "$HPC_DIR/run.sbatch" 2>&1
+}
+before=$(unfinished)
+echo "resubmit: on, up to $RESUBMIT more job(s); $before unfinished experiment(s) at the start"
+got_term=0
+"$PY" -m neuromesh "${CMD[@]}" &
+child=$!
+trap 'kill -USR1 "$child" 2>/dev/null || true' USR1  # Slurm's warning (B:USR1) reaches only this shell
+trap 'got_term=1; kill -TERM "$child" 2>/dev/null || true' TERM
+t0=$SECONDS
+while :; do
+  rc=0; wait "$child" || rc=$?
+  if [ "$rc" -gt 128 ] && kill -0 "$child" 2>/dev/null; then continue; fi  # a signal arrived
+  break
+done
+if [ "$rc" -gt 128 ]; then late=0; wait "$child" 2>/dev/null || late=$?; [ "$late" = 127 ] || rc=$late; fi
+# Python stops on its own deadline about when Slurm's USR1 warning comes: from now on ignore
+# USR1 (its default action would kill this shell before the follow-up is submitted).
+trap '' USR1
+trap 'got_term=1' TERM
+ran=$(( SECONDS - t0 ))
+after=$(unfinished)
+echo "resubmit: exit code $rc after ${ran}s; $after unfinished experiment(s) (was $before)"
+reason=""
+if [ "$got_term" = 1 ]; then reason="the job was cancelled or reached its time limit (SIGTERM)"
+elif [ "$rc" != 0 ] && [ "$rc" != 3 ]; then reason="exit code $rc"
+elif [ "$before" = "?" ] || [ "$after" = "?" ]; then reason="could not list the unfinished experiments"
+elif [ "$after" = 0 ]; then reason="nothing left to run"
+elif [ "$after" -ge "$before" ] && [ "$ran" -lt "$MIN_RUN_S" ]; then reason="no progress in this job"
+else
+  q=0; successor_queued || q=$?
+  if [ "$q" = 0 ]; then reason="a follow-up job is already queued"
+  elif [ "$q" = 2 ]; then reason="could not check the queue (squeue failed)"; fi
+fi
+[ "$got_term" = 1 ] && reason="the job was cancelled or reached its time limit (SIGTERM)"
+if [ -z "$reason" ]; then
+  read -r -a EXTRA <<< "${RESUBMIT_ARGS:-}"
+  next=$(( RESUBMIT - 1 ))
+  cd "$START_DIR"
+  if out=$(submit_follow_up); then
+    echo "resubmit: submitted follow-up job ${out%%;*} (it may submit $next more)"
+  else
+    # an sbatch error does not prove the job was refused: look before trying once more
+    sleep "$RETRY_S"
+    q=0; successor_queued || q=$?
+    if [ "$q" = 0 ]; then
+      echo "resubmit: sbatch reported an error, but the follow-up is queued: $out"
+    elif [ "$q" = 1 ] && [ "$got_term" = 0 ] && out2=$(submit_follow_up); then
+      echo "resubmit: submitted follow-up job ${out2%%;*} on the second try (first: $out)"
+    else
+      echo "resubmit: sbatch refused the follow-up, so the chain ends here: $out"
+    fi
+  fi
+else
+  echo "resubmit: the chain ends here: $reason"
+fi
+exit "$rc"

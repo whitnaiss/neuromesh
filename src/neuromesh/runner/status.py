@@ -28,15 +28,26 @@ def find_experiments(root: str | Path, include_archived: bool = False) -> list[P
     return out
 
 
-def experiment_status(exp_dir: Path) -> dict:
-    config = read_json(exp_dir / "config.json") or {}
-    summary = read_json(exp_dir / "summary.json") or {}
-    checkpoint = read_json(exp_dir / "checkpoint.json") or {}
+def _state(exp_dir: Path, summary: dict, checkpoint: dict) -> str:
     lock = exp_dir / "run.lock"
     live = lock.is_file() and time.time() - lock.stat().st_mtime < LIVE_LOCK_S
     status = summary.get("status") or checkpoint.get("status") or "pending"
     if live and status not in ("completed", "invalid_output"):
         status = "running"
+    return status
+
+
+def experiment_state(exp_dir: Path) -> str:
+    """Only the status word of :func:`experiment_status`; reads no logs, so it is fast."""
+    return _state(exp_dir, read_json(exp_dir / "summary.json") or {},
+                  read_json(exp_dir / "checkpoint.json") or {})
+
+
+def experiment_status(exp_dir: Path) -> dict:
+    config = read_json(exp_dir / "config.json") or {}
+    summary = read_json(exp_dir / "summary.json") or {}
+    checkpoint = read_json(exp_dir / "checkpoint.json") or {}
+    status = _state(exp_dir, summary, checkpoint)
     try:
         calls, _ = read_jsonl(exp_dir / "calls.jsonl")
     except Exception:  # noqa: BLE001 - listing must never crash on a bad file

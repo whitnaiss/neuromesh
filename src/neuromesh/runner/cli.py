@@ -85,8 +85,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"neuromesh {__version__}")
     sub = parser.add_subparsers(dest="command")
 
-    run = sub.add_parser("run", help="run every experiment of a YAML config, in order")
-    run.add_argument("config")
+    run = sub.add_parser("run", help="run every experiment of one or more YAML configs, in order")
+    run.add_argument("config", nargs="+",
+                     help="YAML config(s); several run one after another, each experiment once")
     run.add_argument("--dry-run", action="store_true", help="list runs without executing")
     run.add_argument("--shard", default=None, help="I/K: run every K-th experiment from I")
     run.add_argument("--limit", type=int, default=None, help="run at most this many")
@@ -202,21 +203,29 @@ def _specs(args) -> list:
         return [ExperimentSpec(model=args.model, task=args.task, topology=args.topology,
                                n=args.n, seed=args.seed, rounds=args.rounds,
                                removal_mode=mode, removal_fraction=fraction, **common)]
-    cfg = load_config(args.config)
-    specs = specs_from_config(cfg, args.model, **common)
+    specs, seen = [], set()
+    for path in args.config:  # several configs: one list in the given order, no duplicates
+        for spec in specs_from_config(load_config(path), args.model, **common):
+            if spec not in seen:
+                seen.add(spec)
+                specs.append(spec)
     if args.shard:
         i, k = (int(x) for x in args.shard.split("/"))
         specs = shard(specs, i, k)
     return specs[: args.limit] if args.limit else specs
 
 
+def _manifest_name(paths: list[str]) -> str:
+    return "+".join(load_config(p).name for p in paths)
+
+
 def _print_plan(specs, profile, results_dir: Path) -> None:
     from neuromesh.runner.experiment import experiment_dir
-    from neuromesh.runner.status import experiment_status
+    from neuromesh.runner.status import experiment_state
 
     for spec in specs:
         d = experiment_dir(results_dir, spec, profile)
-        state = experiment_status(d)["status"] if (d / "config.json").exists() else "new"
+        state = experiment_state(d) if (d / "config.json").exists() else "new"
         print(f"  [{state}] {spec.exp_id(profile)} -> {d}")
 
 
@@ -256,10 +265,16 @@ def _execute(args) -> int:
 
     started = time.time()
     if args.command == "run" and not args.model:
-        args.model = load_config(args.config).llm.profile_name()
+        configs = [load_config(p) for p in args.config]
+        named = sorted({c.llm.profile_name() for c in configs} - {None})
+        if len(named) > 1:  # one job loads one model
+            print(f"error: the configs name different models ({', '.join(named)}); choose "
+                  "one with --model", file=sys.stderr)
+            return EXIT_USAGE
+        args.model = named[0] if named else None
         if not args.model and args.dry_run:  # config names no model yet: count only
-            cfg = load_config(args.config)
-            print(f"{cfg.name}: {len(cfg.matrix())} runs")
+            for cfg in configs:
+                print(f"{cfg.name}: {len(cfg.matrix())} runs")
             return EXIT_OK
     if not args.model:
         print("error: choose a model with --model or MODEL=... (mock, qwen8, ollama:<tag>)",
@@ -273,7 +288,7 @@ def _execute(args) -> int:
         return EXIT_USAGE
     results_dir = Path(args.results_dir).resolve()
     if args.command == "run":
-        print(f"{load_config(args.config).name}: {len(specs)} runs")
+        print(f"{_manifest_name(args.config)}: {len(specs)} runs")
     print(f"model {profile.name} ({profile.backend}: {profile.model_id}); results -> "
           f"{results_dir}")
     if args.dry_run:

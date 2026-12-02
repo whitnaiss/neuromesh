@@ -140,8 +140,12 @@ MODEL=qwen8 TASK=<task> TOPOLOGY=<topology> N_AGENTS=<N> ROUNDS=10 SEED=<seed> s
 | `ROUNDS` | synchronous rounds | `10` |
 | `SEED` | graph, roles, task instance and removal seed (the study uses `0 1 2`) | `0` |
 | `REMOVAL` | `random:0.1`, `random:0.2`, `random:0.3`, `targeted:0.1` … `targeted:0.3` (the study uses 0.1 and 0.3) | none |
-| `CONFIG` | a manifest, e.g. `../configs/core.yaml` (instead of TASK/TOPOLOGY) | — |
+| `CONFIG` | a manifest, e.g. `../configs/core.yaml` (instead of TASK/TOPOLOGY), or several in order separated by commas (`a.yaml,b.yaml`; each experiment once) | — |
 | `SHARD` | with CONFIG: `I/K` runs every K-th experiment starting at I | — |
+| `LIMIT` | with CONFIG: run at most this many experiments in this job | — |
+| `RESUBMIT` | `k`: when the job ends it may submit one follow-up job, at most `k` in all (self-continuing chain, §6) | `0` (off) |
+| `RESUBMIT_ARGS` | sbatch options for the follow-ups, e.g. `-t 01:00:00 --exclude=d4046` (`submit_chain.sh` sets it) | — |
+| `RESUBMIT_MIN_RUN_S` | a follow-up also needs progress: fewer unfinished experiments, or at least this many seconds of running | `1200` |
 | `RESULTS_DIR` | where experiment folders go | `<repo>/results` |
 | `BASELINE` | `0` skips the single-agent baseline | `1` |
 | `FORCE_NEW` | `1`: rename the old folder to `<id>.archived-<time>` and start over | `0` |
@@ -246,7 +250,33 @@ JOBS=3 MODEL=qwen8 TASK=consensus TOPOLOGY=ba N_AGENTS=112 SEED=2 ./submit_chain
 
 It refuses to exceed `MAX_JOBS=4` (counting your queued jobs). It uses `--dependency=afterok`:
 a job that checkpoints in time exits 0, so the next one runs. A crash stops the chain.
-`DEPENDENCY=afterany` also continues after a hard TIMEOUT. It never resubmits itself.
+`DEPENDENCY=afterany` also continues after a hard TIMEOUT. Without `RESUBMIT` it never
+resubmits itself.
+
+**A self-continuing chain (opt-in, for nights without anyone watching).** The submit cap means
+a fixed chain holds at most a few hours of work. With `RESUBMIT=k` you submit **one** job, and
+every job submits at most **one** follow-up when it ends (same settings, plus the sbatch
+options in `RESUBMIT_ARGS`), at most `k` follow-ups in all:
+
+```bash
+RESUBMIT=12 MODEL=qwen8 CONFIG=../configs/core.yaml SHARD=1/2 BATCH_SIZE=16 \
+  ./submit_chain.sh -t 01:00:00 --exclude=d4046 -J nm-core-1
+grep -h "resubmit:" run-*.out | tail     # what each job decided, and why
+```
+
+A job submits its follow-up (`--dependency=afterany` on itself) only if **all** of these hold;
+otherwise its log says `resubmit: the chain ends here: <reason>`:
+
+* it was not cancelled and did not hit the hard time limit (no SIGTERM);
+* Python exited with 0, or 3 (some experiments locked by another job);
+* experiments are left, and this job made progress (fewer unfinished experiments, or at least
+  `RESUBMIT_MIN_RUN_S`, default 20 minutes, of running);
+* no follow-up is already queued for it, and `squeue` answered;
+* `sbatch` accepts it (the account's submit cap still applies). After an `sbatch` error the
+  job first checks whether the follow-up was queued anyway, and tries once more only if not.
+
+`FORCE_NEW` and `FORCE_UNLOCK` are never passed on. To stop a chain, `scancel` its running or
+waiting job. Use `JOBS=1` (the default with `RESUBMIT`).
 
 **Duplicates are harmless but wasteful.** Two jobs for the same experiment never both write: the
 second finds `run.lock` and exits with code 3 (§9). The skip check also means a job for a
@@ -421,8 +451,22 @@ MODEL=qwen8 CONFIG=../configs/n112_s012.yaml BATCH_SIZE=16 \
 ./nm status                       # progress; resubmit the same lines when the jobs have ended
 ```
 
-Never run the **same shard** in two jobs at once (the second one would stop at the locked
-experiments). When a block is done, start the next one with the same pattern.
+Never run the **same shard** in two jobs at once (the second one skips every experiment the
+first one holds, so it mostly waits). When a block is done, start the next one with the same
+pattern.
+
+**Unattended (opt-in, §6):** one self-continuing chain per shard runs all three blocks in order.
+The combined list keeps each core shard identical to `core.yaml SHARD=k/2` (180 is even), so
+these chains continue exactly where fixed core chains stopped. `MAX_JOBS=6` because
+`submit_chain.sh` also counts the jobs waiting in `gpu-short`.
+
+```bash
+STUDY=../configs/core.yaml,../configs/n112_s012.yaml,../configs/robustness_s012.yaml
+for k in 1 2; do
+  RESUBMIT=24 MAX_JOBS=6 MODEL=qwen8 CONFIG=$STUDY SHARD=$k/2 BATCH_SIZE=16 \
+    ./submit_chain.sh -t 01:00:00 --exclude=d4046 -J nm-study-$k
+done
+```
 
 ## 12. What has been tested
 

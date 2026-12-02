@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -114,6 +115,39 @@ def test_manifest_with_shards_status_and_report(tmp_path, capsys):
     assert (out / "summary.csv").is_file()
 
 
+SMALL = "topologies: [er]\nscales: [7]\ntasks: [consensus]\nrounds: 2\n"
+
+
+def test_several_configs_run_in_order_once_each(tmp_path, capsys):
+    a, b = tmp_path / "a.yaml", tmp_path / "b.yaml"
+    a.write_text("name: a\n" + SMALL + "seeds: [0, 1]\nllm: {backend: mock}\n")
+    b.write_text("name: b\n" + SMALL + "seeds: [1, 2]\nllm: {backend: mock}\n")
+    results = tmp_path / "results"
+    base = ["run", str(a), str(b), "--results-dir", str(results)]
+    assert main([*base, "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "a+b: 3 runs" in out
+    assert re.findall(r"_s(\d) ->", out) == ["0", "1", "2"]  # given order, seed 1 only once
+    for part in ("1/2", "2/2"):  # shards of the combined list cover it exactly once
+        assert main([*base, "--shard", part, "--no-fsync", "--quiet"]) == 0
+    capsys.readouterr()
+    assert main([*base, "--dry-run"]) == 0
+    assert capsys.readouterr().out.count("[completed]") == 3
+    assert main(["status", str(results)]) == 0
+    assert "total: completed=3" in capsys.readouterr().out
+
+
+def test_configs_naming_different_models_need_an_explicit_model(tmp_path, capsys):
+    a, b = tmp_path / "a.yaml", tmp_path / "b.yaml"
+    a.write_text("name: a\n" + SMALL + "seeds: [0]\nllm: {backend: mock}\n")
+    b.write_text("name: b\n" + SMALL + "seeds: [0]\nllm: {backend: hf_local, model: qwen8}\n")
+    base = ["run", str(a), str(b), "--results-dir", str(tmp_path), "--dry-run"]
+    assert main(base) == 2
+    assert "different models" in capsys.readouterr().err
+    assert main([*base, "--model", "mock"]) == 0
+    assert "a+b: 1 runs" in capsys.readouterr().out  # same experiment in both files
+
+
 def test_report_keeps_teammates_copies_of_one_condition_apart(tmp_path):
     alice, bob = tmp_path / "alice", tmp_path / "bob"
     for results in (alice, bob):
@@ -138,6 +172,12 @@ def test_manifest_deadline_then_resume(tmp_path, capsys):
                  "--safety-margin-s", "2"]) == 0
     first = capsys.readouterr().out
     assert "unfinished" in first
+    from neuromesh.runner.status import experiment_state, experiment_status, find_experiments
+
+    dirs = find_experiments(tmp_path)
+    assert dirs and {experiment_state(d) for d in dirs} >= {"checkpointed"}
+    for d in dirs:  # the fast dry-run state never differs from the full listing
+        assert experiment_state(d) == experiment_status(d)["status"]
     assert main(args) == 0
     second = capsys.readouterr().out
     assert '"completed"' in second and "unfinished" not in second
