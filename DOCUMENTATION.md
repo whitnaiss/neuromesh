@@ -230,12 +230,17 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | 09:52 | **Job 12328391** `MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch` (`sharing`, L40S, node d4047, ran 09:53:39–10:03:18) | COMPLETED in 9 min 39 s; 3 experiments, see below |
 | 10:06, 10:10 | `git pull` (documentation and a `check-env` fix) | code at `9578d08` |
 | 10:08–10:12 | `./nm status`, `./nm check-env --model qwen8` on the login node | work (check-env adjusted not to import torch there, which the login node kills) |
-| 13:05 | **Jobs 12333722 / 12333723 / 12333724** timing test, prompt v4: the same 6 experiments (ER, N = 7 and 14, 3 tasks) one agent at a time vs `BATCH_SIZE=16`, plus 2 batched N = 56 consensus runs (`configs/timing_test*.yaml`, `results/timing/`) | all COMPLETED: 2.68 vs 1.15 s per agent turn (2.3× faster batched), valid replies 628/630 vs 629/630; N = 56 batched 0.7 s per turn |
-| 12:09 | **Job 12332123** `sbatch backup_to_drive.sbatch` (CPU, `short`, node d0076, 2 min 18 s) | COMPLETED: 24 results files + job logs + docs copied to `gdrive:neuromesh/explorer/`; `rclone check`: 0 differences. Re-run once afterwards to copy the updated documentation |
+| 12:09, 12:14 | **Jobs 12332123, 12332270** `sbatch backup_to_drive.sbatch` (CPU, `short`) | COMPLETED: results, job logs and docs copied to `gdrive:neuromesh/explorer/`; `rclone check`: 0 differences |
+| 13:05 | **Jobs 12333722 / 12333723 / 12333724** timing test, prompt v4: the same 6 experiments (ER, N = 7 and 14, 3 tasks) one agent at a time vs `BATCH_SIZE=16`, plus 2 batched N = 56 consensus runs (`configs/timing_test*.yaml`) | all COMPLETED: 2.68 vs 1.15 s per agent turn (2.3× faster batched), valid replies 628/630 vs 629/630; N = 56 batched 0.7 s per turn |
+| 13:36 | **Job 12334357** backup (CPU) | COMPLETED: 136 results files on the Drive, 0 differences |
+| 13:55 | Results organised (folders **moved**, nothing deleted): the 8 batched v4 timing runs → `results/qwen8/` (they are study runs: same settings as the study); the 6 one-at-a-time runs stay in `results/timing/seq/`; the 3 prompt-v3 validation runs → `results/validation/prompt-v3/` | `./nm status`: 8 completed study runs |
+| 14:00 | **Qwen3-8B study started** (prompt v4, `BATCH_SIZE=16`): core shard 1 = chain **12334895 → 12334896**, core shard 2 = chain **12334897 → 12334898** (`sharing`, L40S); 112 agents seeds 0–2 = **12334899** (`gpu-short`, A100, 2 h) | 12334895 and 12334897 running since 14:01 |
 
-No other job was submitted. `setup.sbatch` was not run; `.runtime/env`, the model weights and the
-Hugging Face cache were not changed. A brief Slurm configuration error on one login node made one
-`scancel` and one `sbatch` fail; the queue was checked afterwards and nothing extra was submitted.
+`setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
+changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`
+fail; the queue was checked afterwards and nothing extra was submitted. Account limits found on
+Dec 2: `sharing` runs at most 2 jobs at once (4 submitted); `gpu-short` and `gpu` have their own
+limits (see `hpc/README.md` §12).
 
 **Job 12328391 results** (Qwen3-8B, ER graph, 7 agents, 10 rounds, seed 0; `results/qwen8/`):
 
