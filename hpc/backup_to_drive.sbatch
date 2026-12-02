@@ -51,8 +51,9 @@ if [ -d "$REPO_ROOT/results" ]; then
   rclone copy "$REPO_ROOT/results" "$DEST/results" -v
 fi
 echo "== job logs (this job's own log is still being written, so it is copied next time)"
+# Filter rules apply in order, first match wins (mixing --include/--exclude is unordered).
 rclone copy "$REPO_ROOT/hpc" "$DEST/slurm-logs" --max-depth 1 \
-  --exclude "backup-${SLURM_JOB_ID:-none}.out" --include "*.out" -v
+  --filter "- backup-${SLURM_JOB_ID:-none}.out" --filter "+ *.out" --filter "- *" -v
 echo "== docs"
 for pair in "DOCUMENTATION.md:DOCUMENTATION.md" "EXPLANATION.md:EXPLANATION.md" \
             "hpc/README.md:hpc-README.md" "legacy/README.md:legacy-README.md"; do
