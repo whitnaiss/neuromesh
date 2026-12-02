@@ -361,8 +361,12 @@ Per-turn statuses in `calls.jsonl` (`summary.json` → `validity.status_counts`)
 * **Merging teammates' results:** `neuromesh report dirA dirB dirC --out ...` reads several
   folders. Every run records `run_uid`, git commit, weights fingerprint, packages and host. Two
   copies of the same condition stay separate (`replicate_of_same_condition`).
-* **Backup / retention:** `results/` is ignored by git; back it up with rclone or rsync. Never edit
-  files inside an experiment folder; to redo one, use `FORCE_NEW=1`, which archives it.
+* **Backup / retention:** `results/` is ignored by git; back it up. On Explorer, with an rclone
+  remote already configured (here `gdrive:`), `cd hpc && sbatch backup_to_drive.sbatch` copies
+  `results/`, the job logs in `hpc/*.out` and the documentation to `gdrive:neuromesh/explorer/`
+  from a CPU node (`RCLONE_REMOTE=...`, `RCLONE_DEST=...` to change). It only adds or updates
+  files, never deletes, and checks every results file afterwards. Never edit files inside an
+  experiment folder; to redo one, use `FORCE_NEW=1`, which archives it.
 * **Evidence classes are never mixed:** `mock`, `local-small` (small models on a PC),
   `qwen8`/`qwen4`/`deepseek8`, and the legacy ring prototype in `legacy/`.
 

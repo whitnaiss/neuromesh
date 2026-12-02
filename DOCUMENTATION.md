@@ -145,13 +145,28 @@ row per finished run: scores, tokens, validity, baseline, model, prompt version)
 and prompt version, and `runs.jsonl`/`calls.jsonl` in Track C's table format. Different models,
 prompt versions and evidence types (mock, local, Explorer, legacy) are never pooled.
 
-### 2.6 Old scripts (unchanged)
+### 2.6 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
+
+```bash
+cd hpc && sbatch backup_to_drive.sbatch      # -> gdrive:neuromesh/explorer/
+```
+
+It runs on a CPU node of `short`, loads the `rclone/1.72.0` module and uses the already configured
+remote `gdrive:`. It copies `results/` (every experiment folder), the job logs `hpc/*.out` and the
+documentation (`DOCUMENTATION.md`, `EXPLANATION.md`, `hpc/README.md`, `legacy/README.md`) into
+`results/`, `slurm-logs/` and `docs/` on the Drive. It uses `rclone copy`, which only adds or
+updates files and **never deletes** anything on the Drive, so running it again just brings the
+Drive up to date. It refuses to write into an existing folder it did not create (it leaves a
+small marker file the first time). At the end it runs `rclone check` on every results file and
+prints the tree of what is on the Drive (`hpc/backup-<jobid>.out`).
+
+### 2.7 Old scripts (unchanged)
 
 `sbatch run.sbatch` without `TASK` still runs the ring prototype (`prototype_network.py`),
 `SCRIPT=example_agents.py sbatch run.sbatch` the two-agent demo, and `queue_remaining.sh` keeps
 working. Their outputs go to `hpc/results/` and are not study results.
 
-### 2.7 Local commands (your PC, no GPU or paid API needed)
+### 2.8 Local commands (your PC, no GPU or paid API needed)
 
 ```bash
 source .venv/bin/activate
@@ -215,6 +230,7 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | 09:52 | **Job 12328391** `MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch` (`sharing`, L40S, node d4047, ran 09:53:39–10:03:18) | COMPLETED in 9 min 39 s; 3 experiments, see below |
 | 10:06, 10:10 | `git pull` (documentation and a `check-env` fix) | code at `9578d08` |
 | 10:08–10:12 | `./nm status`, `./nm check-env --model qwen8` on the login node | work (check-env adjusted not to import torch there, which the login node kills) |
+| 12:09 | **Job 12332123** `sbatch backup_to_drive.sbatch` (CPU, `short`, node d0076, 2 min 18 s) | COMPLETED: 24 results files + job logs + docs copied to `gdrive:neuromesh/explorer/`; `rclone check`: 0 differences. Re-run once afterwards to copy the updated documentation |
 
 No other job was submitted. `setup.sbatch` was not run; `.runtime/env`, the model weights and the
 Hugging Face cache were not changed. A brief Slurm configuration error on one login node made one

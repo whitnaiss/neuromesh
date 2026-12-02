@@ -50,8 +50,9 @@ echo "== results"
 if [ -d "$REPO_ROOT/results" ]; then
   rclone copy "$REPO_ROOT/results" "$DEST/results" -v
 fi
-echo "== job logs"
-rclone copy "$REPO_ROOT/hpc" "$DEST/slurm-logs" --max-depth 1 --include "*.out" -v
+echo "== job logs (this job's own log is still being written, so it is copied next time)"
+rclone copy "$REPO_ROOT/hpc" "$DEST/slurm-logs" --max-depth 1 \
+  --exclude "backup-${SLURM_JOB_ID:-none}.out" --include "*.out" -v
 echo "== docs"
 for pair in "DOCUMENTATION.md:DOCUMENTATION.md" "EXPLANATION.md:EXPLANATION.md" \
             "hpc/README.md:hpc-README.md" "legacy/README.md:legacy-README.md"; do

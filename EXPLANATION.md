@@ -410,6 +410,7 @@ is not.
 | `JOBS=2 ... ./submit_chain.sh` | For long experiments: submits 2 jobs where the second continues the first |
 | `CONFIG=../configs/<file>.yaml sbatch run.sbatch` | Runs a list of experiments in one job, loading the model only once |
 | `neuromesh report results/ --out report/` | On your computer: turns results into tables and figures |
+| `sbatch backup_to_drive.sbatch` | Copies all results, job logs and these documents to Google Drive (`gdrive:neuromesh/explorer/`) from a CPU node; never deletes anything there |
 | `pytest` | On your computer: runs the ~2,800 automatic tests (no GPU, no paid service) |
 
 Exact options are in `hpc/README.md`. A step-by-step description of each command is in
