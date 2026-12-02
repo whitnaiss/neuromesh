@@ -147,7 +147,7 @@ MODEL=qwen8 TASK=<task> TOPOLOGY=<topology> N_AGENTS=<N> ROUNDS=10 SEED=<seed> s
 | `FORCE_NEW` | `1`: rename the old folder to `<id>.archived-<time>` and start over | `0` |
 | `FORCE_UNLOCK` | `1`: take over a lock you know is dead (see §9) | `0` |
 | `MAX_RETRIES` | retries of an invalid reply | `1` |
-| `BATCH_SIZE` | agent turns sent to the model at once (keep 1; see §12) | `1` |
+| `BATCH_SIZE` | agent turns sent to the GPU in one call; `16` measured 2.3× faster than `1` with the same validity (§12). Use one value for a whole study (batching changes bf16 rounding, so single runs can differ like a different seed) | `1` |
 | `SAFETY_MARGIN_S` | stop this long before the job's end | `180` |
 | `TIME_BUDGET_MIN` | stop after N minutes (otherwise the job's own limit) | — |
 | `MIN_VALID_RATE` | valid-reply rate needed for status `completed` | `0.8` |
@@ -410,6 +410,13 @@ They reproduce Track C's reference agents exactly. A real local model can be use
   retry. The legacy prototype reached ~95 % valid replies with the same model; this run 97.1 %
   over all turns.
 
+* Timing jobs **12333722** (one at a time), **12333723** (`BATCH_SIZE=16`), **12333724**
+  (`BATCH_SIZE=16`, N = 56), prompt v4, all COMPLETED: Qwen3-8B on the L40S needs 2.68 s per
+  agent turn one at a time and 1.15 s batched (2.3×; 0.7 s per turn for consensus at N = 56),
+  628/630 vs 629/630 valid replies. Results in `results/timing/`.
+* Account limits (`sacctmgr`): `sharing` runs at most **2 jobs at once** (4 submitted, 1 h);
+  `gpu` 4 at once (8 submitted, 8 h, A100/H200); `gpu-short` 2 at once (2 h).
+
 **Local PC (RTX 5060 8 GB):**
 
 * Full test suite (2,805 passed): every topology × task × size with the mock, resume after
@@ -422,4 +429,4 @@ They reproduce Track C's reference agents exactly. A real local model can be use
 
 **Not yet tested on Explorer:** N ≥ 14 with the new runner, resume across two real jobs,
 `submit_chain.sh` submissions, `deepseek8` and `qwen4` with the new runner, `REMOVAL` runs,
-`BATCH_SIZE > 1` (keep 1), `moonlight16` (needs an H100/H200 and approval).
+`moonlight16` (needs an H100/H200 and approval).
