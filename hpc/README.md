@@ -111,8 +111,12 @@ export NEUROMESH_MODELS_DIR=/path/to/hpc/models            # folder holding <mod
 export NEUROMESH_PYDEPS=/path/to/.runtime/pydeps           # pydantic folder
 ```
 
-`run.sbatch` and `./nm` read the same variables. Cloning does not copy weights or environments; if
-you cannot read someone else's files, run step a and b in your own checkout.
+`run.sbatch` and `./nm` read the same variables. Less common ones: `NEUROMESH_RUNTIME_DIR` (a
+whole `.runtime` folder elsewhere; default `hpc/.runtime`), `NEUROMESH_HF_HOME` (Hugging Face
+cache; default `.runtime/huggingface`, used offline), `NEUROMESH_MODULES` (modules to load;
+default `anaconda3/2024.06`, empty to skip) and `NEUROMESH_HPC_DIR` (the `hpc/` folder, if the
+automatic detection fails). Cloning does not copy weights or environments; if you cannot read
+someone else's files, run step a and b in your own checkout.
 
 ---
 
@@ -165,7 +169,9 @@ working). Their output still goes to `hpc/results/` and is not part of the study
 ## 4. One run per agent size
 
 Each command is one experiment; the first launch creates the folder, repeats resume or skip.
-Qwen3-8B needs roughly 3 s per agent turn on the L40S (§12), plus ~1–2 min to load.
+Measured on the L40S at N = 7 (§12): Qwen3-8B needs 1.7–2.9 s per agent turn (consensus is
+fastest) and 18 s to load. Larger N means longer prompts at hubs, so per-turn time grows; the
+estimates below assume ~3 s.
 
 ```bash
 MODEL=qwen8 TASK=consensus TOPOLOGY=ws N_AGENTS=7   ROUNDS=10 SEED=0 sbatch run.sbatch  #   70 turns, ~5 min
@@ -323,6 +329,8 @@ Per-turn statuses in `calls.jsonl` (`summary.json` → `validity.status_counts`)
 | context growth | `summary.json` → `costs.max_context_tokens` (hubs read every neighbour's message) |
 | graph reproducibility FAIL in `check-env` | this NetworkX/NumPy builds different graphs; results are not comparable with other machines |
 | job ran but no experiment folder | the deadline was too close to start (`not_started` in the `.out` summary); resubmit |
+| `The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']` | harmless: Qwen3's default sampling settings are ignored because decoding is greedy (as before) |
+| aggregation turns `invalid_json` with `"sum": 20+59+...` in the raw text | the model wrote an arithmetic expression instead of a number (known Qwen3 behaviour, also seen in the baseline); the turn is retried once and otherwise logged as invalid |
 
 ---
 
@@ -379,8 +387,20 @@ They reproduce Track C's reference agents exactly. A real local model can be use
   failures; 25/25 graphs identical to the committed fixtures (NetworkX 3.4.2, NumPy 2.2.6).
 * `DRY_RUN=1 bash run.sbatch` and `sbatch --test-only run.sbatch` in both modes (scientific and
   legacy): pass.
-* GPU job 12328391: `MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch` (Qwen3-8B,
-  ER, N = 7, 3 tasks, 10 rounds): *see the validation report below.*
+* GPU job **12328391**: `MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch`
+  (Qwen3-8B @ `b968826d`, ER, N = 7, all three tasks, 10 rounds, seed 0), node d4047 (L40S),
+  Slurm `COMPLETED` in 9 min 39 s; model load 17.8 s. Results in `results/qwen8/`:
+
+  | Experiment | Status | Valid turns | Score | Baseline | s / turn | Tokens | Max context |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | fact_propagation | completed | 70/70 | readout fidelity 1.00 (t50 = 2 rounds, distortion 0) | fidelity 1.00 | 2.86 | 107,815 | 2,094 |
+  | consensus | completed | 70/70 | agreement 0.857 (6/7; initial 0.714) | valid vote | 1.67 | 84,270 | 1,717 |
+  | aggregation | completed | 64/70 | all 7 values at the readout (`values_complete` 1.00), sum wrong (317 vs 262) → exact 0.00 | exact 1.00 | 2.68 | 101,779 | 2,044 |
+
+  No message was dropped or truncated. The 6 invalid aggregation turns (rounds 2–3) wrote the sum
+  as an expression (`"sum": 20+59+24+42+76`); 4 of 10 such first attempts were recovered by the
+  retry. The legacy prototype reached ~95 % valid replies with the same model; this run 97.1 %
+  over all turns.
 
 **Local PC (RTX 5060 8 GB):**
 

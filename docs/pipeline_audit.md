@@ -107,7 +107,21 @@ Conda env).
   prototype's initial 4–3 split (agreement 0.571). Not study results: the ring is not one of the five
   topologies and the prompt/protocol differ.
 
-## 6. Outcome
+## 6. Outcome (Dec 2)
 
-See the "Status" section of `hpc/README.md` and the final report for what was implemented and
-verified.
+* Implemented: `agents/` (prompts v3, reply protocol, synchronous engine), `llm/` (rule-based
+  mock, fault injection, Ollama, Explorer `LocalLLM` adapter, model profiles), `runner/` (identity,
+  storage, resume, locks, deadlines, manifests, status, report, check-env), `hpc/run.sbatch`
+  (backward compatible), `hpc/setup_runner.sbatch`, `hpc/submit_chain.sh`, `hpc/nm`, docs.
+  Retained unchanged: `contracts.py`, `graphs/`, `tasks/`, `evaluation/`, `baseline/`,
+  `setup.sbatch`, `prototype_network.py`, `example_agents.py`. Extended compatibly:
+  `model_pipeline.py`. Two tests of other tracks were updated because they asserted the old
+  stubs (`tests/integration` expected `NotImplementedError`; `tests/baseline` used the empty
+  placeholder mock).
+* Prompt development on a local model found two prompt-induced failures before any GPU time was
+  spent (v1: invented fact codes; v2: messages without content); v3 fixed both (§ track_b.md).
+* Explorer validation: one Qwen3-8B job (12328391), all three tasks at N = 7 completed with
+  97 % valid turns; results and remaining gaps in `hpc/README.md` §12.
+* Open: aggregation replies sometimes write the sum as an arithmetic expression (invalid JSON);
+  the generic retry note then makes some agents drop values. A clearer state instruction and a
+  specific retry hint are the proposed next prompt change (not yet made).
