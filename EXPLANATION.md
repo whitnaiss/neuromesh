@@ -305,17 +305,28 @@ Each condition (shape × size × task) is repeated with several seeds. Then:
 
 ---
 
-## 8. The full study plan
+## 8. The study plan
 
-* **Main grid:** 5 shapes × 5 sizes × 3 tasks × 5 seeds = **375 runs**. The "core" first part uses
-  sizes up to 56 and seeds 0–2, which is 180 runs.
-* **Robustness:** at 112 agents, repeat aggregation after **removing 10, 20 or 30 %** of the
-  agents (11, 22 or 33). Removal is either **random** (agents failing at random) or **targeted**
-  (always removing the agent with the most links, like attacking the hubs first). Readout agents
-  are not protected; whether the answer survives is exactly what we measure. That is
-  5 shapes × 2 types × 3 levels × 5 seeds = **150 runs**.
-* **In total, about 525 runs and about 297,000 model calls.** This is a plan, not something already
-  done, and it needs approval before it is started.
+The proposal planned more than the GPU time allows: 5 shapes × 5 sizes × 3 tasks × 5 seeds = 375
+runs, plus 150 robustness runs (three removal levels, five seeds), about 525 runs and 297,000
+model calls. The account can run only two L40S jobs at once, each for at most an hour, so on
+Dec 2 the plan was cut to what can be finished, following the team's own fallback ("drop extra
+seeds before sizes"):
+
+* **Main grid:** 5 shapes × 5 sizes (7 to 112 agents) × 3 tasks × **3 seeds (0, 1, 2)** =
+  **225 runs** (`configs/core.yaml`: 7–56 agents, 180 runs; `configs/n112_s012.yaml`: 112 agents,
+  45 runs).
+* **Robustness:** at 112 agents, repeat aggregation after **removing 10 % or 30 %** of the agents
+  (11 or 33). Removal is either **random** (agents failing at random) or **targeted** (always
+  removing the agent with the most links, like attacking the hubs first). Readout agents are not
+  protected; whether the answer survives is exactly what we measure. That is
+  5 shapes × 2 types × 2 levels × 3 seeds = **60 runs** (`configs/robustness_s012.yaml`). The 20 %
+  level is skipped. The intact 112-agent runs of the main grid are the 0 % point, so every shape
+  still gets a curve from 0 to 10 to 30 % removed.
+* **Both removal types are kept**, because comparing them is the point: a hub-heavy network (BA)
+  should cope with random failures but break when its hubs go first.
+* **In total 285 runs with Qwen3-8B, about 152,000 model calls**, half of the original plan.
+  Qwen3-4B and DeepSeek-R1-Distill-8B come later, if time allows.
 
 ---
 
@@ -526,22 +537,27 @@ runs: Qwen3-8B, all sizes, several seeds.
   agents may never hear the facts. That is reported, not hidden.
 * **Hubs are overloaded.** A BA hub reads up to 29 messages per round. This is part of what we
   measure (`max_context_tokens`).
-* **The instructions matter.** The prompt is fixed for every condition and versioned. It will be
-  frozen before the real study, so results are never tuned afterwards.
+* **The instructions matter.** The prompt is fixed for every condition and versioned. Version v4
+  is frozen for the whole study, so results are never tuned afterwards.
 * **Random ER networks are redrawn until they are connected.** Every agent can be reached, which
   slightly changes what "random" means.
 
 ---
 
-## 14. What comes next (each step needs approval)
+## 14. What comes next
 
-1. Make the aggregation instruction clearer ("the sum must be a single number, not a formula"),
-   check it on the laptop, then run one Explorer job.
-2. Try bigger groups on Explorer one at a time: 14, 28, 56, then 112 agents split over two jobs.
-   That is the first real test of continuing across jobs.
-3. Short checks with the other models (DeepSeek-R1-Distill-8B, Qwen3-4B).
-4. Then the real study, starting with the core runs, using a reviewed list of jobs.
-5. Then tables, confidence intervals and figures for the report.
+Done on Dec 2: the clearer aggregation instruction (prompt v4: "the sum must be one plain number,
+not a formula"), batching (2.3 times faster), groups up to 56 agents including an experiment
+continued across two jobs, and the start of the Qwen3-8B study.
+
+1. Finish the 285 Qwen3-8B runs (§8): the core runs on L40S nodes, the 112-agent and robustness
+   runs on A100 nodes when they are free. Every job saves as it goes; an unfinished run continues
+   in the next job.
+2. Back up the results to Google Drive after each block.
+3. Tables, confidence intervals and figures for the report (`neuromesh report`, on a computer
+   with pandas).
+4. If time allows: the same runs with Qwen3-4B, and DeepSeek-R1-Distill-8B (slower, because it
+   writes out its reasoning before answering; probably A100 only).
 
 ---
 

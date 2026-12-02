@@ -237,6 +237,8 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | 14:00 | **Qwen3-8B study started** (prompt v4, `BATCH_SIZE=16`): core shard 1 = chain **12334895 → 12334896**, core shard 2 = chain **12334897 → 12334898** (`sharing`, L40S); 112 agents seeds 0–2 = **12334899** (`gpu-short`, A100, 2 h) | 12334895 and 12334897 running since 14:01 |
 | 14:10 | 12334895 was stuck loading the model on node d4046 (214 s per weight file; other nodes 16 s for all five). Nothing had been run yet, so it and its follow-up 12334896 were cancelled and shard 1 was resubmitted as **12335248** with `--exclude=d4046`; 12334898 was told to avoid d4046 too | no data involved |
 | 14:43, 15:00 | First study jobs 12334897 and 12335248 COMPLETED (~42 min each): 10 experiments each, plus one experiment each checkpointed on Slurm's warning signal; follow-up 12334898 resumed `fact_propagation_er_n056` from 552/560 logged turns and completed it | resume across jobs verified |
+| ~14:20, ~15:15 | Follow-up jobs (all `afterok`, L40S ones with `--exclude=d4046`): **12335366** (core shard 1, after 12335248); then **12337003** (after 12334898), **12337004** (after 12335366), **12337005** (A100, after 12334899) | at 15:17: 12334898 and 12335366 running, 12334899 waiting for an A100 |
+| ~15:30 | **Study design finalised** (your decision): seeds 0–2 only, robustness at 10 % and 30 % removal (random and targeted), 20 % skipped: 180 + 45 + 60 = **285 runs**. `configs/core_s34.yaml` deleted; `configs/robustness_s012.yaml` now 60 runs | see `hpc/README.md` §12b |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`
@@ -254,7 +256,8 @@ limits (see `hpc/README.md` §12).
 
 812 messages were delivered; none were dropped or cut. The 6 invalid aggregation replies wrote the
 sum as a formula (`"sum": 20+59+24+42+76`), which is not valid JSON; the retry fixed 4 of 10 such
-first attempts. A clearer instruction for this is the proposed next change (not made yet).
+first attempts. Prompt v4 (Dec 2) added a clearer instruction and a specific retry hint for
+this; every later run, including the whole study, uses v4.
 
 **Old prototype runs (now in `neuromesh/legacy/`):** 20 ring-prototype consensus runs from
 Nov 24–Dec 1 — 19 complete with some invalid replies (Qwen3-8B 94–96 % valid, Qwen3-4B 90 %,

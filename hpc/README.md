@@ -138,8 +138,8 @@ MODEL=qwen8 TASK=<task> TOPOLOGY=<topology> N_AGENTS=<N> ROUNDS=10 SEED=<seed> s
 | `TOPOLOGY` | `er`, `ws`, `ba`, `modular`, `yeo_sbm` | required |
 | `N_AGENTS` | `7`, `14`, `28`, `56`, `112` (any multiple of 7) | `7` |
 | `ROUNDS` | synchronous rounds | `10` |
-| `SEED` | graph, roles, task instance and removal seed (`0 1 2` core, `3 4` extra) | `0` |
-| `REMOVAL` | `random:0.1`, `random:0.2`, `random:0.3`, `targeted:0.1` … `targeted:0.3` | none |
+| `SEED` | graph, roles, task instance and removal seed (the study uses `0 1 2`) | `0` |
+| `REMOVAL` | `random:0.1`, `random:0.2`, `random:0.3`, `targeted:0.1` … `targeted:0.3` (the study uses 0.1 and 0.3) | none |
 | `CONFIG` | a manifest, e.g. `../configs/core.yaml` (instead of TASK/TOPOLOGY) | — |
 | `SHARD` | with CONFIG: `I/K` runs every K-th experiment starting at I | — |
 | `RESULTS_DIR` | where experiment folders go | `<repo>/results` |
@@ -344,8 +344,9 @@ Per-turn statuses in `calls.jsonl` (`summary.json` → `validity.status_counts`)
 * **Baseline:** every experiment first asks the same model, with the same decoding, to solve the
   same task instance alone (`baseline.json`, and `summary.json` → `baseline`). `BASELINE=0` skips it.
 * **Robustness:** `REMOVAL=random:0.1|0.2|0.3` or `targeted:0.1|0.2|0.3` at N = 112 (floor rule:
-  11, 22, 33 nodes); `configs/robustness.yaml` lists the planned 150 runs. Folder suffix
-  `_rm-targeted-30`.
+  11, 22, 33 nodes). The study runs 10 % and 30 % (`configs/robustness_s012.yaml`, 60 runs);
+  `configs/robustness.yaml` is the original 150-run design (three levels, five seeds). Folder
+  suffix `_rm-targeted-30`.
 * **Seeds:** one experiment per seed (`SEED=0`, `1`, `2`, …) or `seeds: [0, 1, 2]` in a manifest.
 * **Scoring:** done in the job (`summary.json` → `scores`, Track C's scorers). Per-round scores are
   in `rounds.jsonl`.
@@ -388,20 +389,26 @@ They reproduce Track C's reference agents exactly. A real local model can be use
 
 ---
 
-## 12b. Running the Qwen3-8B study (all 525 runs)
+## 12b. Running the Qwen3-8B study (285 runs)
 
-Fixed settings for every study run: `MODEL=qwen8`, prompt v4, `BATCH_SIZE=16`, 10 rounds.
-Results go to `results/qwen8/`; finished runs are skipped, so the same lines can be submitted
-again and again until `./nm status` shows everything `completed`.
+Fixed settings for every study run: `MODEL=qwen8`, prompt v4, `BATCH_SIZE=16`, 10 rounds,
+seeds 0–2. Results go to `results/qwen8/`; finished runs are skipped, so the same lines can be
+submitted again and again until `./nm status` shows everything `completed`.
 
 | Order | Block | Config | Runs |
 | --- | --- | --- | --- |
-| 1 | 7–56 agents, seeds 0–2 | `configs/core.yaml` | 180 |
-| 2 | 112 agents, seeds 0–2 | `configs/n112_s012.yaml` | 45 |
-| 3 | robustness at 112 agents, seeds 0–2 | `configs/robustness_s012.yaml` | 90 |
-| 4 | 7–56 agents, seeds 3–4 | `configs/core_s34.yaml` | 120 |
-| 5 | 112 agents, all seeds (only 3–4 left after block 2) | `configs/full.yaml` | 75 (30 new) |
-| 6 | robustness, all seeds (only 3–4 left after block 3) | `configs/robustness.yaml` | 150 (60 new) |
+| 1 | 7–56 agents, 5 shapes × 3 tasks | `configs/core.yaml` | 180 |
+| 2 | 112 agents, 5 shapes × 3 tasks (also the 0 % point of the robustness curves) | `configs/n112_s012.yaml` | 45 |
+| 3 | robustness: 112 agents, aggregation, 10 % or 30 % removed, random or targeted | `configs/robustness_s012.yaml` | 60 |
+
+**Final design (Dec 2, team decision, to fit the GPU time):** seeds 3–4 are dropped (the team's
+risk plan drops extra seeds before sizes) and the 20 % removal level is skipped. Both removal
+types stay, because comparing random failure with hub-first removal is the point of the
+robustness experiment. The original full-design manifests are kept but not planned:
+`configs/full.yaml` (all five seeds at N = 112, 30 runs more than block 2) and
+`configs/robustness.yaml` (three levels, five seeds, 90 runs more than block 3). Blocks 2 and 3
+are exact subsets of them (same experiment ids), so if they are ever run, finished runs are
+skipped.
 
 ```bash
 cd hpc

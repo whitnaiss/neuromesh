@@ -1,5 +1,6 @@
-# Qwen3-8B study, block 3: robustness at 112 agents, seeds 0-2 (90 runs): aggregation after
-# removing 10/20/30% of agents at random or highest-degree first.
+# Qwen3-8B study, block 3 (final design, Dec 2): robustness at 112 agents, aggregation, seeds 0-2.
+# Remove 10% or 30% of the agents (11 or 33), at random or highest-degree first (60 runs).
+# The 20% level is skipped; the intact 112-agent runs (configs/n112_s012.yaml) are the 0% point.
 #   MODEL=qwen8 CONFIG=../configs/robustness_s012.yaml BATCH_SIZE=16 sbatch run.sbatch
 name: robustness_s012
 topologies: [er, ws, ba, modular, yeo_sbm]
@@ -11,9 +12,7 @@ mean_degree: 4
 history_rounds: 3
 removals:
   - {mode: random, fraction: 0.1}
-  - {mode: random, fraction: 0.2}
   - {mode: random, fraction: 0.3}
   - {mode: targeted, fraction: 0.1}
-  - {mode: targeted, fraction: 0.2}
   - {mode: targeted, fraction: 0.3}
 llm: {backend: hf_local, model: qwen8}

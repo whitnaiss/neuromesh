@@ -50,7 +50,12 @@ Conda env).
 6. **Consensus "correctness".** The task contract scores agreement (largest bloc, unanimity,
    convergence round); there is no correct value for the network task. Only the baseline reports
    whether the initial majority was chosen. Scoring is unchanged.
-7. **Seeds.** Proposal: 5 seeds everywhere; core sweep: 3 seeds. Configs keep both.
+7. **Seeds and study size.** Proposal: 5 seeds everywhere; core sweep: 3 seeds. Final Qwen3-8B
+   design (Dec 2, team decision, to fit the GPU time): seeds 0–2 only (the team's risk plan drops
+   extra seeds before sizes) and robustness at 10 % and 30 % removal only, random and targeted;
+   the intact N = 112 runs are the 0 % point. `core.yaml` 180 + `n112_s012.yaml` 45 +
+   `robustness_s012.yaml` 60 = 285 runs. The full-design manifests (`full.yaml`, `robustness.yaml`)
+   are unchanged; the reduced blocks are exact subsets of them.
 
 ## 3. Known confounds (recorded, not changed)
 
@@ -109,7 +114,7 @@ Conda env).
 
 ## 6. Outcome (Dec 2)
 
-* Implemented: `agents/` (prompts v3, reply protocol, synchronous engine), `llm/` (rule-based
+* Implemented: `agents/` (prompts v4, reply protocol, synchronous engine), `llm/` (rule-based
   mock, fault injection, Ollama, Explorer `LocalLLM` adapter, model profiles), `runner/` (identity,
   storage, resume, locks, deadlines, manifests, status, report, check-env), `hpc/run.sbatch`
   (backward compatible), `hpc/setup_runner.sbatch`, `hpc/submit_chain.sh`, `hpc/nm`, docs.
@@ -122,6 +127,7 @@ Conda env).
   spent (v1: invented fact codes; v2: messages without content); v3 fixed both (§ track_b.md).
 * Explorer validation: one Qwen3-8B job (12328391), all three tasks at N = 7 completed with
   97 % valid turns; results and remaining gaps in `hpc/README.md` §12.
-* Open: aggregation replies sometimes write the sum as an arithmetic expression (invalid JSON);
-  the generic retry note then makes some agents drop values. A clearer state instruction and a
-  specific retry hint are the proposed next prompt change (not yet made).
+* Aggregation replies that wrote the sum as an arithmetic expression (invalid JSON) were fixed by
+  prompt v4 (one plain integer, and a retry hint that names the problem); Explorer timing test:
+  628/630 valid turns one at a time, 629/630 batched. v4 is frozen for the study.
+* Qwen3-8B study started on Dec 2 (285 runs, item 7 above; `hpc/README.md` §12b).
