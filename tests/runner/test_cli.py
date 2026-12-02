@@ -110,7 +110,8 @@ def test_manifest_with_shards_status_and_report(tmp_path, capsys):
         assert row["n_calls"] == summary["costs"]["n_calls"]
         key = summary["primary_metric"]
         assert row[key] == pytest.approx(summary["primary_score"])
-    assert (out / "fig_scaling_mock.png").is_file() and (out / "summary.csv").is_file()
+    assert list(out.glob("fig_scaling_mock_nm-prompt-*.png"))  # one figure per prompt version
+    assert (out / "summary.csv").is_file()
 
 
 def test_report_keeps_teammates_copies_of_one_condition_apart(tmp_path):

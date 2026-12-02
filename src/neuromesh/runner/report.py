@@ -54,6 +54,8 @@ def load_run(exp_dir: Path) -> dict:
         "run_id": f"{exp_id}@{uid[:8]}", "exp_id": exp_id, "run_uid": uid,
         "dir": str(exp_dir), "archived": ".archived-" in exp_dir.name,
         "model": (config.get("profile") or {}).get("name"), "evidence": config.get("evidence"),
+        # results from different prompt versions are different methods: never pooled
+        "prompt_version": (config.get("identity") or {}).get("prompt_version"),
         "weights_id": (config.get("identity") or {}).get("model", {}).get("weights_id"),
         "git_sha": (config.get("code") or {}).get("sha"),
         "status": summary.get("status", "incomplete"),
@@ -148,9 +150,11 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
         metrics["replicate_of_same_condition"] = duplicated
         metrics.to_csv(out / "metrics.csv", index=False)
         valid = metrics[metrics["scientifically_valid"]]
-        by = ("evidence", "model", "task", "topology", "n", "removal_mode", "removal_fraction")
+        by = ("evidence", "model", "prompt_version", "task", "topology", "n", "removal_mode",
+              "removal_fraction")
         summarize(valid, SUMMARY_METRICS, by=by).to_csv(out / "summary.csv", index=False)
-        for model, sub in valid[valid["removal_mode"] == "none"].groupby("model"):
+        groups = valid[valid["removal_mode"] == "none"].groupby(["model", "prompt_version"])
+        for (model, version), sub in groups:
             panels = [p for p in HEADLINE if p[0] in set(sub["task"])]
             if not panels:
                 continue
@@ -160,9 +164,10 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
                 rows = sub[sub["task"] == task]
                 if col in rows and rows[col].notna().any():
                     baseline[task] = float(rows[col].mean())
-            plot_metric_vs_n(summarize(sub, [p[1] for p in panels]), panels,
-                             out / f"fig_scaling_{model.replace(':', '-')}.png", baseline)
-        table = metrics.groupby(["evidence", "model", "status"]).size().rename("runs")
+            name = f"fig_scaling_{model.replace(':', '-')}_{version}.png"
+            plot_metric_vs_n(summarize(sub, [p[1] for p in panels]), panels, out / name, baseline)
+        table = metrics.groupby(["evidence", "model", "prompt_version", "status"]).size()
+        table = table.rename("runs")
         lines += ["## Finished runs by evidence class", "", "```",
                   table.to_string(), "```", "",
                   "Only runs with `scientifically_valid` enter summary.csv and the figures.",
