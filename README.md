@@ -13,7 +13,7 @@ roles follow the Yeo 7-network brain parcellation.
 > **Status (Dec 2):** the full pipeline is implemented and tested on branch
 > `feat/complete-neuromesh-pipeline`: graphs and roles (Track A), tasks, baseline and evaluation
 > (Track C), the synchronous round engine and model backends (Track B), and the resumable experiment
-> runner with Explorer job scripts (Track D). **Start with [`DOCUMENTATION.md`](DOCUMENTATION.md)**
+> runner with Explorer job scripts (Track D). **New here? Read [`EXPLANATION.md`](EXPLANATION.md)** (the project as a story); then [`DOCUMENTATION.md`](DOCUMENTATION.md)
 > (how the commands work, what has been run); full Explorer guide: [`hpc/README.md`](hpc/README.md).
 > What was changed and why: [`docs/pipeline_audit.md`](docs/pipeline_audit.md).
 
