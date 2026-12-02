@@ -1,0 +1,194 @@
+"""CLI: run-one / run manifests / status / report / show-prompt, exit codes, real signals."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from neuromesh.runner.cli import main, parse_slurm_duration
+from neuromesh.runner.storage import read_json, read_jsonl
+
+REPO = Path(__file__).resolve().parents[2]
+ONE = ["run-one", "--model", "mock", "--task", "consensus", "--topology", "er", "--n", "14",
+       "--seed", "0", "--rounds", "8", "--no-fsync", "--quiet"]
+
+
+def exp_dir(results: Path) -> Path:
+    return results / "mock" / "mock_consensus_er_n014_r08_s0"
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for name in ("MODEL", "RESULTS_DIR", "SLURM_JOB_ID"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_run_one_then_skip(tmp_path, capsys):
+    assert main([*ONE, "--results-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert '"completed": 1' in out
+    assert main([*ONE, "--results-dir", str(tmp_path)]) == 0
+    assert '"skipped": 1' in capsys.readouterr().out
+    summary = read_json(exp_dir(tmp_path) / "summary.json")
+    assert summary["status"] == "completed" and summary["baseline"]["scores"]["parse_ok"] == 1.0
+
+
+def test_dry_run_writes_nothing(tmp_path, capsys):
+    assert main([*ONE, "--results-dir", str(tmp_path), "--dry-run"]) == 0
+    assert "[new] mock_consensus_er_n014_r08_s0" in capsys.readouterr().out
+    assert not any(tmp_path.iterdir())
+
+
+def test_usage_errors(tmp_path, capsys):
+    assert main([*ONE[:-4], "--results-dir", str(tmp_path), "--n", "10"]) == 2  # not 7k
+    assert main(["run-one", "--task", "consensus", "--topology", "er", "--n", "7",
+                 "--results-dir", str(tmp_path)]) == 2  # no model
+    assert main([*ONE, "--results-dir", str(tmp_path), "--model", "nope"]) == 2
+    assert main([*ONE, "--results-dir", str(tmp_path), "--model", "moonlight16"]) == 2
+
+
+def test_exhausted_budget_starts_nothing(tmp_path, capsys):
+    assert main([*ONE, "--results-dir", str(tmp_path), "--time-budget-min", "0.001"]) == 0
+    assert '"not_started": 1' in capsys.readouterr().out
+    assert not exp_dir(tmp_path).exists()
+
+
+def test_incompatible_resume_exit_code(tmp_path, capsys):
+    base = [*ONE, "--results-dir", str(tmp_path)]
+    assert main(base) == 0
+    cfg = read_json(exp_dir(tmp_path) / "config.json")
+    cfg["identity"]["prompt_version"] = "an-older-prompt"
+    (exp_dir(tmp_path) / "config.json").write_text(json.dumps(cfg))
+    assert main(base) == 4
+    assert "FORCE_NEW" in capsys.readouterr().out
+    assert main([*base, "--force-new"]) == 0
+
+
+def test_manifest_with_shards_status_and_report(tmp_path, capsys):
+    cfg = tmp_path / "small.yaml"
+    cfg.write_text("name: small\ntopologies: [er, ba]\nscales: [7, 14]\n"
+                   "tasks: [consensus, aggregation]\nseeds: [0]\nrounds: 3\n"
+                   "llm: {backend: mock}\n")
+    results = tmp_path / "results"
+    for part in ("1/2", "2/2"):
+        assert main(["run", str(cfg), "--results-dir", str(results), "--shard", part,
+                     "--no-fsync", "--quiet"]) == 0
+    assert main(["status", str(results)]) == 0
+    table = capsys.readouterr().out
+    assert "total: completed=8" in table
+    assert main(["status", str(results), "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert len(rows) == 8 and {r["status"] for r in rows} == {"completed"}
+    out = tmp_path / "report"
+    assert main(["report", str(results), "--out", str(out)]) == 0
+    import pandas as pd
+
+    metrics = pd.read_csv(out / "metrics.csv")
+    assert len(metrics) == 8 and set(metrics["evidence"]) == {"mock"}
+    # pandas path (compute_metrics) and the GPU-side summary agree
+    for _, row in metrics.iterrows():
+        summary = read_json(Path(row["dir"]) / "summary.json")
+        assert row["total_tokens"] == summary["costs"]["total_tokens"]
+        assert row["n_calls"] == summary["costs"]["n_calls"]
+        key = summary["primary_metric"]
+        assert row[key] == pytest.approx(summary["primary_score"])
+    assert (out / "fig_scaling_mock.png").is_file() and (out / "summary.csv").is_file()
+
+
+def test_manifest_deadline_then_resume(tmp_path, capsys):
+    cfg = tmp_path / "m.yaml"
+    cfg.write_text("name: m\ntopologies: [ws]\nscales: [14]\ntasks: [fact_propagation]\n"
+                   "seeds: [0, 1, 2]\nrounds: 4\nllm: {backend: mock}\n")
+    args = ["run", str(cfg), "--results-dir", str(tmp_path), "--no-fsync", "--quiet"]
+    # 0.02 s per call, ~4 s budget, 2 s margin: stops in the 2nd or 3rd experiment
+    assert main([*args, "--mock-delay", "0.02", "--time-budget-min", str(4 / 60),
+                 "--safety-margin-s", "2"]) == 0
+    first = capsys.readouterr().out
+    assert "unfinished" in first
+    assert main(args) == 0
+    second = capsys.readouterr().out
+    assert '"completed"' in second and "unfinished" not in second
+    assert main(["status", str(tmp_path)]) == 0
+    assert "total: completed=3" in capsys.readouterr().out
+
+
+def test_show_prompt_rebuilds_the_logged_prompt(tmp_path, capsys):
+    main([*ONE, "--results-dir", str(tmp_path)])
+    capsys.readouterr()
+    assert main(["show-prompt", str(exp_dir(tmp_path)), "r05-n003"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["matches_log"] is True
+    assert [m["role"] for m in shown["messages"]] == ["system", "user", "assistant", "user",
+                                                      "assistant", "user"]
+
+
+def test_check_env_passes_for_mock(tmp_path, capsys):
+    assert main(["check-env", "--model", "mock", "--results-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "graph reproducibility: 25/25" in out
+
+
+def test_parse_slurm_duration():
+    assert parse_slurm_duration("44:12") == 44 * 60 + 12
+    assert parse_slurm_duration("1:02:03") == 3723
+    assert parse_slurm_duration("1-00:00:00") == 86400
+    assert parse_slurm_duration("UNLIMITED") is None
+
+
+# ---------------------------------------------------------------- real signals
+def _start(results: Path) -> subprocess.Popen:
+    env = {**os.environ, "PYTHONPATH": str(REPO / "src")}
+    env.pop("SLURM_JOB_ID", None)
+    cmd = [sys.executable, "-m", "neuromesh", *ONE, "--results-dir", str(results),
+           "--mock-delay", "0.02"]
+    return subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True)
+
+
+def _wait_for_calls(results: Path, at_least: int, timeout: float = 30.0) -> None:
+    path = exp_dir(results) / "calls.jsonl"
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if path.exists() and path.read_text().count("\n") >= at_least:
+            return
+        time.sleep(0.02)
+    raise AssertionError("experiment did not make progress")
+
+
+def _outputs(results: Path):
+    calls, torn = read_jsonl(exp_dir(results) / "calls.jsonl")
+    summary = read_json(exp_dir(results) / "summary.json")
+    return sorted(calls, key=lambda c: c["call_id"]), summary["scores"], summary["final_answers"]
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGUSR1, signal.SIGKILL])
+def test_signal_interruption_then_resume_equals_clean_run(tmp_path, sig):
+    clean = tmp_path / "clean"
+    delay = ["--mock-delay", "0.02"]  # same reported latency in every segment
+    assert main([*ONE, "--results-dir", str(clean), *delay]) == 0
+    results = tmp_path / "interrupted"
+    proc = _start(results)
+    _wait_for_calls(results, 30)
+    proc.send_signal(sig)
+    output, _ = proc.communicate(timeout=60)
+    summary = read_json(exp_dir(results) / "summary.json")
+    if sig == signal.SIGKILL:
+        assert proc.returncode == -signal.SIGKILL
+        assert (exp_dir(results) / "run.lock").exists()  # left behind by the dead writer
+    else:
+        assert proc.returncode == 0, output
+        assert summary["status"] == "checkpointed"
+        assert summary["stop_reason"] == f"signal {sig.name}"
+        assert not (exp_dir(results) / "run.lock").exists()
+    assert main([*ONE, "--results-dir", str(results), *delay]) == 0
+    assert read_json(exp_dir(results) / "summary.json")["status"] == "completed"
+    assert _outputs(results) == _outputs(clean)
+    if sig == signal.SIGKILL:
+        assert "no longer running" in (exp_dir(results) / "run.log").read_text()

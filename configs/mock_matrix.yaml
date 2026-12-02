@@ -1,0 +1,10 @@
+# Full study matrix with the rule-based mock (no GPU): 5 topologies x 5 sizes x 3 tasks.
+# Pipeline validation only -- mock results are not LLM findings.
+name: mock_matrix
+topologies: [er, ws, ba, modular, yeo_sbm]
+scales: [7, 14, 28, 56, 112]
+tasks: [fact_propagation, consensus, aggregation]
+seeds: [0]
+rounds: 10
+llm:
+  backend: mock
