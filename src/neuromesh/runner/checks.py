@@ -120,17 +120,19 @@ def _check_model(add, args) -> None:
         add("PASS" if config.is_file() else "FAIL", "model weights",
             f"{config}" + ("" if config.is_file() else " missing (never downloaded here: set "
                            "NEUROMESH_MODELS_DIR to the folder that holds the weights)"))
+        if not os.environ.get("SLURM_JOB_ID"):
+            # Importing torch on an Explorer login node gets the process killed (seen Dec 2).
+            add("INFO", "cuda", "not checked outside a Slurm job (torch is too heavy for a "
+                "login node); GPU jobs check it at start")
+            return
         try:
             import torch
             import transformers
 
             cuda = torch.cuda.is_available()
-            in_job = bool(os.environ.get("SLURM_JOB_ID"))
-            level = "PASS" if cuda else ("FAIL" if in_job else "INFO")
-            add(level, "cuda",
+            add("PASS" if cuda else "FAIL", "cuda",
                 f"torch {torch.__version__}, transformers {transformers.__version__}, "
-                + (torch.cuda.get_device_name(0) if cuda else
-                   "no GPU visible" + ("" if in_job else " (expected on a login node)")))
+                + (torch.cuda.get_device_name(0) if cuda else "no GPU visible in this job"))
         except ImportError as exc:
             add("FAIL", "torch/transformers", str(exc))
     elif profile.backend == "ollama":

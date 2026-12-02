@@ -32,7 +32,7 @@ ssh explorer
 cd /courses/CS5130.202710/students/<you>/neuromesh
 git fetch origin && git checkout feat/complete-neuromesh-pipeline && git pull
 cd hpc
-./nm check-env --model qwen8                       # everything PASS? (CUDA is INFO on a login node)
+./nm check-env --model qwen8                       # everything PASS? (CUDA is only checked in jobs)
 MODEL=qwen8 TASK=consensus TOPOLOGY=er N_AGENTS=7 ROUNDS=10 SEED=0 sbatch run.sbatch
 squeue -u "$USER"                                  # wait for it
 ./nm status                                        # completed? valid?
@@ -100,7 +100,11 @@ It never changes `.runtime/env`. It uses `module load anaconda3/2024.06` and kee
 | `[PASS] pydantic` (and networkx, numpy, yaml) | the runner can start |
 | `[PASS] graph reproducibility: 25/25` | this NetworkX/NumPy builds exactly the committed graphs, so results are comparable with other machines |
 | `[PASS] model weights` | `hpc/models/qwen8/config.json` exists |
-| `[INFO] cuda: no GPU visible (expected on a login node)` | normal; jobs get the GPU |
+| `[INFO] cuda: not checked outside a Slurm job` | normal on a login node: importing torch there gets the process killed; every GPU job checks the GPU at start |
+
+Login nodes kill heavy processes. `./nm status`, `./nm show-prompt` and `./nm check-env` are light
+and fine there (if one is ever `Killed`, simply run it again). Anything that loads a model belongs in
+a job.
 
 **If your paths differ** (e.g. a teammate's environment or weights live elsewhere), point at them
 instead of reinstalling, if you can read them:
