@@ -331,6 +331,7 @@ Per-turn statuses in `calls.jsonl` (`summary.json` → `validity.status_counts`)
 | exit code 4, `differs from the current configuration` | code, prompt or model changed since the run started; `FORCE_NEW=1` or new `RESULTS_DIR` |
 | `CUDA out of memory` in a turn | logged as `llm_error` for that turn; many of them at large N mean contexts are too long |
 | context growth | `summary.json` → `costs.max_context_tokens` (hubs read every neighbour's message) |
+| job stuck at `Loading checkpoint shards: 0%` for minutes (others load in ~20 s) | that node reads the shared storage very slowly (seen on d4046, Dec 2: 214 s per weight file). `scancel <your job>` and resubmit with `sbatch --exclude=<node> ...` (`submit_chain.sh` passes extra sbatch options on). Nothing is lost: resume continues from the last logged turn. A cancelled job can sit in `COMPLETING` for a while on such a node |
 | graph reproducibility FAIL in `check-env` | this NetworkX/NumPy builds different graphs; results are not comparable with other machines |
 | job ran but no experiment folder | the deadline was too close to start (`not_started` in the `.out` summary); resubmit |
 | `The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']` | harmless: Qwen3's default sampling settings are ignored because decoding is greedy (as before) |

@@ -235,6 +235,7 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | 13:36 | **Job 12334357** backup (CPU) | COMPLETED: 136 results files on the Drive, 0 differences |
 | 13:55 | Results organised (folders **moved**, nothing deleted): the 8 batched v4 timing runs → `results/qwen8/` (they are study runs: same settings as the study); the 6 one-at-a-time runs stay in `results/timing/seq/`; the 3 prompt-v3 validation runs → `results/validation/prompt-v3/` | `./nm status`: 8 completed study runs |
 | 14:00 | **Qwen3-8B study started** (prompt v4, `BATCH_SIZE=16`): core shard 1 = chain **12334895 → 12334896**, core shard 2 = chain **12334897 → 12334898** (`sharing`, L40S); 112 agents seeds 0–2 = **12334899** (`gpu-short`, A100, 2 h) | 12334895 and 12334897 running since 14:01 |
+| 14:10 | 12334895 was stuck loading the model on node d4046 (214 s per weight file; other nodes 16 s for all five). Nothing had been run yet, so it and its follow-up 12334896 were cancelled and shard 1 was resubmitted as **12335248** with `--exclude=d4046`; 12334898 was told to avoid d4046 too | no data involved |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`
