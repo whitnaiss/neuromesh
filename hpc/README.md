@@ -387,6 +387,35 @@ They reproduce Track C's reference agents exactly. A real local model can be use
 
 ---
 
+## 12b. Running the Qwen3-8B study (all 525 runs)
+
+Fixed settings for every study run: `MODEL=qwen8`, prompt v4, `BATCH_SIZE=16`, 10 rounds.
+Results go to `results/qwen8/`; finished runs are skipped, so the same lines can be submitted
+again and again until `./nm status` shows everything `completed`.
+
+| Order | Block | Config | Runs |
+| --- | --- | --- | --- |
+| 1 | 7–56 agents, seeds 0–2 | `configs/core.yaml` | 180 |
+| 2 | 112 agents, seeds 0–2 | `configs/n112_s012.yaml` | 45 |
+| 3 | robustness at 112 agents, seeds 0–2 | `configs/robustness_s012.yaml` | 90 |
+| 4 | 7–56 agents, seeds 3–4 | `configs/core_s34.yaml` | 120 |
+| 5 | 112 agents, all seeds (only 3–4 left after block 2) | `configs/full.yaml` | 75 (30 new) |
+| 6 | robustness, all seeds (only 3–4 left after block 3) | `configs/robustness.yaml` | 150 (60 new) |
+
+```bash
+cd hpc
+# L40S (sharing): 2 jobs run at once. Two shards, each a chain of 2 jobs = 4 submitted (the cap).
+JOBS=2 MODEL=qwen8 CONFIG=../configs/core.yaml SHARD=1/2 BATCH_SIZE=16 ./submit_chain.sh
+JOBS=2 MODEL=qwen8 CONFIG=../configs/core.yaml SHARD=2/2 BATCH_SIZE=16 ./submit_chain.sh
+# A100 (gpu-short, its own limit of 2 running): a different block, so the two never overlap
+MODEL=qwen8 CONFIG=../configs/n112_s012.yaml BATCH_SIZE=16 \
+  sbatch -p gpu-short --gres=gpu:a100:1 -t 02:00:00 run.sbatch
+./nm status                       # progress; resubmit the same lines when the jobs have ended
+```
+
+Never run the **same shard** in two jobs at once (the second one would stop at the locked
+experiments). When a block is done, start the next one with the same pattern.
+
 ## 12. What has been tested
 
 **Explorer (Dec 2, 2026), this checkout:**

@@ -1,0 +1,12 @@
+# Qwen3-8B study, block 4: the extra seeds 3-4 for 7-56 agents (120 runs).
+# Seeds 3-4 at 112 agents and in robustness come from configs/full.yaml and
+# configs/robustness.yaml, which skip the seed 0-2 runs that are already finished.
+name: core_s34
+topologies: [er, ws, ba, modular, yeo_sbm]
+scales: [7, 14, 28, 56]
+tasks: [fact_propagation, consensus, aggregation]
+seeds: [3, 4]
+rounds: 10
+mean_degree: 4
+history_rounds: 3
+llm: {backend: hf_local, model: qwen8}

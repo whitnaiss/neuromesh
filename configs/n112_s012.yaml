@@ -1,0 +1,11 @@
+# Qwen3-8B study, block 2: 112 agents, all topologies and tasks, seeds 0-2 (45 runs).
+#   MODEL=qwen8 CONFIG=../configs/n112_s012.yaml BATCH_SIZE=16 sbatch run.sbatch
+name: n112_s012
+topologies: [er, ws, ba, modular, yeo_sbm]
+scales: [112]
+tasks: [fact_propagation, consensus, aggregation]
+seeds: [0, 1, 2]
+rounds: 10
+mean_degree: 4
+history_rounds: 3
+llm: {backend: hf_local, model: qwen8}
