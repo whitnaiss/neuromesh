@@ -401,7 +401,7 @@ submitted again and again until `./nm status` shows everything `completed`.
 | 2 | 112 agents, 5 shapes × 3 tasks (also the 0 % point of the robustness curves) | `configs/n112_s012.yaml` | 45 |
 | 3 | robustness: 112 agents, aggregation, 10 % or 30 % removed, random or targeted | `configs/robustness_s012.yaml` | 60 |
 
-**Final design (Dec 2, team decision, to fit the GPU time):** seeds 3–4 are dropped (the team's
+**Final design (decided Dec 2, to fit the GPU time):** seeds 3–4 are dropped (the team's
 risk plan drops extra seeds before sizes) and the 20 % removal level is skipped. Both removal
 types stay, because comparing random failure with hub-first removal is the point of the
 robustness experiment. The original full-design manifests are kept but not planned:

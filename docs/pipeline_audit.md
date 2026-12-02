@@ -51,7 +51,7 @@ Conda env).
    convergence round); there is no correct value for the network task. Only the baseline reports
    whether the initial majority was chosen. Scoring is unchanged.
 7. **Seeds and study size.** Proposal: 5 seeds everywhere; core sweep: 3 seeds. Final Qwen3-8B
-   design (Dec 2, team decision, to fit the GPU time): seeds 0–2 only (the team's risk plan drops
+   design (decided Dec 2, to fit the GPU time): seeds 0–2 only (the team's risk plan drops
    extra seeds before sizes) and robustness at 10 % and 30 % removal only, random and targeted;
    the intact N = 112 runs are the 0 % point. `core.yaml` 180 + `n112_s012.yaml` 45 +
    `robustness_s012.yaml` 60 = 285 runs. The full-design manifests (`full.yaml`, `robustness.yaml`)
