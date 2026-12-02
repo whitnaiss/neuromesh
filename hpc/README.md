@@ -457,6 +457,10 @@ experiments). When a block is done, start the next one with the same pattern.
 * The transformers code path of `model_pipeline.py` (both the Qwen and DeepSeek branches) with
   tiny test models: generation, seeds, finish reasons, forced final answer for reasoning models.
 
-**Not yet tested on Explorer:** N ≥ 14 with the new runner, resume across two real jobs,
-`submit_chain.sh` submissions, `deepseek8` and `qwen4` with the new runner, `REMOVAL` runs,
+* **Resume across real jobs** (Qwen3-8B study, Dec 2): job 12334897 stopped on Slurm's warning signal
+  with 552 of 560 turns of `fact_propagation_er_n056` logged (mid-round 10); the next job in the
+  `submit_chain.sh` chain, 12334898, loaded them, generated only the 8 missing turns and completed
+  it (560/560 valid). Both chained jobs ended `COMPLETED` (exit 0) with ~42 min of work each.
+
+**Not yet tested on Explorer:** `deepseek8` and `qwen4` with the new runner, `REMOVAL` runs,
 `moonlight16` (needs an H100/H200 and approval).
