@@ -90,7 +90,22 @@ Conda env).
   portable Ollama v0.40.17 with `qwen2.5:7b` (Q4_K_M, 4.7 GB) was found in another project and is
   used read-only. Project dev env: `.venv` created with `--system-site-packages` on top of `ml`
   (README setup), so `ml` itself is unchanged.
-* **Explorer:** inspected only in Phase 5 (see `hpc/README.md`).
+* **Explorer** (inspected Dec 2, read-only first): live checkout `neuromesh` on `main` @ `bfc9429`
+  with weights for `qwen8`, `qwen4`, `deepseek8`, `moonlight16`; env `hpc/.runtime/env` = Python
+  3.10.22, torch 2.6.0+cu118, transformers 4.57.6, accelerate 1.15.0, networkx 3.4.2, numpy 2.2.6,
+  PyYAML, typing-extensions 4.16.0 — **no pydantic** (needed by `contracts.py`), no pandas/scipy/
+  matplotlib (only needed by reports). `/courses` is persistent VAST NFS storage. Partition
+  `sharing` (1 h max) has L40S nodes; the account had no jobs queued.
+  Changes made there, with the user's approval: the branch was checked out in `neuromesh` (only
+  tracked code files change); pydantic and three helpers were installed by a CPU job
+  (`setup_runner.sbatch`) into `hpc/.runtime/pydeps`, leaving `env` untouched; the 20 legacy
+  prototype result folders and 29 old Slurm logs were **moved** (not deleted) to `neuromesh/legacy/`
+  with a classification README. `check-env` there: 25/25 graphs identical to the committed fixtures.
+* **Legacy Explorer results** (ring-4 prototype, consensus only, read from a copy): 19 complete runs
+  with some invalid replies (Qwen3-8B 94–96 % valid, ~3 s per call; Qwen3-4B 90 %; DeepSeek 34–59 %)
+  and 1 interrupted run (cancelled job, no `summary.json`). All Qwen3-8B N = 7 runs ended at the
+  prototype's initial 4–3 split (agreement 0.571). Not study results: the ring is not one of the five
+  topologies and the prompt/protocol differ.
 
 ## 6. Outcome
 
