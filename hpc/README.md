@@ -410,9 +410,9 @@ They reproduce Track C's reference agents exactly. A real local model can be use
 
 * Full test suite (2,805 passed): every topology × task × size with the mock, resume after
   interruptions at every point (incl. real SIGTERM/SIGUSR1/SIGKILL), damaged files, locks, N = 112.
-* Real model `qwen2.5:7b` via Ollama: 30-experiment pilot (5 topologies × 3 tasks × N = 7, 14),
-  ≥ 99 % valid replies; a run interrupted mid-round and resumed was identical, turn for turn, to an
-  uninterrupted run.
+* Real model `qwen2.5:7b` via Ollama, current prompt v3: 30-experiment pilot (5 topologies ×
+  3 tasks × N = 7, 14), all completed with 100 % valid replies (results in `DOCUMENTATION.md` §6);
+  a run interrupted mid-round and resumed was identical, turn for turn, to an uninterrupted run.
 * The transformers code path of `model_pipeline.py` (both the Qwen and DeepSeek branches) with
   tiny test models: generation, seeds, finish reasons, forced final answer for reasoning models.
 

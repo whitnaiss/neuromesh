@@ -1,0 +1,282 @@
+# NeuroMesh — documentation
+
+This file explains **how the commands work**, what they produce, and **what has been run so far**.
+It is the starting point; the detailed references are linked at the end.
+
+* Branch: `feat/complete-neuromesh-pipeline` (not merged into `main`)
+* Explorer workplace: `/courses/CS5130.202710/students/pitta.a/neuromesh`
+* Everything below was run and checked unless it says otherwise.
+
+---
+
+## 1. What one experiment is
+
+An experiment is one combination of **model × task × topology × number of agents × seed**
+(plus the number of rounds, and optionally a node removal). For example
+`qwen8_consensus_ws_n014_r10_s0`: Qwen3-8B, consensus, Watts–Strogatz graph, 14 agents, 10 rounds,
+seed 0. Running it means:
+
+1. **Build the network.** Generate the graph with mean degree 4 (`generate_graph`) and give every
+   agent one of the seven Yeo roles, N/7 agents each (`assign_roles`). For robustness runs, remove
+   10/20/30 % of the agents at random or highest-degree first (`remove_nodes`).
+2. **Make the task.** The task generator makes a deterministic instance and its answer key: 5
+   fictional facts for the Visual agents (fact propagation), a private 0/1 vote per agent
+   (consensus), or one secret number per brain network (aggregation).
+3. **Baseline.** One call asks the same model to solve the whole task alone, with all the
+   information in one prompt (`baseline.json`).
+4. **Rounds.** For 10 rounds, every agent gets a prompt (its role, the task, its neighbours, its
+   private information, its current state, the messages its neighbours sent last round, and its
+   last two rounds) and must answer with one JSON object:
+   `{"messages": {"all": "..."}, "state": {...}}`. Replies are checked (valid JSON, right fields,
+   messages only to neighbours, at most 80 words). **Only after every agent has answered** are the
+   messages delivered, so nobody sees another agent's reply from the same round.
+5. **Score.** Track C's scorers compare the final states with the answer key
+   (`summary.json`): fidelity for facts, agreement for consensus, accuracy for aggregation.
+
+Every agent turn is written to disk the moment it finishes, which is what makes stopping and
+resuming safe (section 4).
+
+---
+
+## 2. The commands and how they work
+
+### 2.1 `sbatch run.sbatch` — run experiments on Explorer
+
+```bash
+cd /courses/CS5130.202710/students/pitta.a/neuromesh/hpc
+MODEL=qwen8 TASK=consensus TOPOLOGY=er N_AGENTS=7 ROUNDS=10 SEED=0 sbatch run.sbatch
+```
+
+What happens, in order:
+
+1. Slurm gives the job one L40S GPU in `sharing` for at most 45 minutes (the same defaults as
+   before) and writes everything the job prints to `hpc/run-<jobid>.out`.
+2. The script finds the checkout (it works when submitted from `hpc/`, from the repository root,
+   or with a full path), then sets the paths: Python = `hpc/.runtime/env`, weights =
+   `hpc/models`, extra packages = `hpc/.runtime/pydeps`, results = `neuromesh/results`.
+3. **Checks before using the GPU:** the Python exists, the model's weights exist, and the Python
+   can import networkx, numpy, pydantic and pyyaml. If anything is missing it stops with a message
+   saying what to do (for example "run `sbatch setup_runner.sbatch` once").
+4. It loads `anaconda3/2024.06`, prints the GPU and the time left in the job.
+5. **Mode:** if `TASK`/`TOPOLOGY` (or `CONFIG`) are set it starts the experiment runner,
+   `python -m neuromesh run-one ...`. Without them it runs the old script (`SCRIPT`, default
+   `prototype_network.py`) exactly as before.
+6. The runner loads the model once (about 20 s for Qwen3-8B), then for each experiment:
+   * already finished → **skipped** (if every experiment is finished it stops before loading the
+     model at all);
+   * started earlier but unfinished → **resumed** from the first missing agent turn;
+   * new → started.
+7. Before each agent turn it checks the clock. When less than 3 minutes (or twice the slowest
+   turn so far) remain, it saves a checkpoint and exits cleanly with status `checkpointed`.
+   Slurm also sends a warning signal 3 minutes before the limit; the runner reacts the same way.
+8. At the end it prints a summary line, e.g.
+   `NEUROMESH SUMMARY {"completed": 3, "not_started": 0, ...}`.
+
+Useful variations:
+
+```bash
+MODEL=qwen8 TASK=aggregation TOPOLOGY=ba N_AGENTS=112 SEED=0 REMOVAL=targeted:0.3 sbatch run.sbatch  # robustness
+MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch   # several experiments, one job
+MODEL=qwen8 TASK=consensus TOPOLOGY=ws N_AGENTS=14 DRY_RUN=1 bash run.sbatch    # check only, no job, no GPU
+MODEL=qwen8 TASK=consensus TOPOLOGY=ws N_AGENTS=14 sbatch --test-only run.sbatch # Slurm check, no job
+FORCE_NEW=1 MODEL=qwen8 TASK=consensus TOPOLOGY=er N_AGENTS=7 sbatch run.sbatch  # redo: old folder archived
+```
+
+All variables (`MODEL`, `TASK`, `TOPOLOGY`, `N_AGENTS`, `ROUNDS`, `SEED`, `REMOVAL`, `CONFIG`,
+`SHARD`, `RESULTS_DIR`, `BASELINE`, `FORCE_NEW`, ...) are listed in
+[`hpc/README.md` §3](hpc/README.md#3-running-experiments-every-setting).
+
+### 2.2 `sbatch setup_runner.sbatch` — one-time package setup (CPU job)
+
+```bash
+cd hpc && sbatch setup_runner.sbatch && cat setup-runner-<jobid>.out
+```
+
+It runs on a CPU node of `short`, loads `anaconda3/2024.06`, and uses the existing environment's
+pip to put four small packages (pydantic 2.14.4, pydantic-core 2.50.5, annotated-types 0.8.0,
+typing-inspection 0.4.5; about 9 MB) into `hpc/.runtime/pydeps`, with the pip cache in
+`hpc/.runtime/pip` — the same conventions as `setup.sbatch`. It **does not change**
+`hpc/.runtime/env`; `run.sbatch` adds `pydeps` to the Python path only for the experiment runner.
+At the end it runs `check-env`. Delete `hpc/.runtime/pydeps` to undo. Needed once per checkout.
+
+### 2.3 `./nm ...` — the NeuroMesh command line on Explorer
+
+`hpc/nm` runs `python -m neuromesh` with this checkout's code and environment. These are light
+and fine on a login node:
+
+```bash
+cd hpc
+./nm status                       # table of all experiments in ../results
+./nm status --json                # the same as JSON
+./nm check-env --model qwen8      # packages, graph reproducibility, weights (CUDA only inside jobs)
+./nm show-prompt ../results/qwen8/qwen8_consensus_er_n007_r10_s0 r03-n002
+```
+
+* **`status`** reads each experiment folder and prints its status, rounds done, agent turns
+  logged, share of valid replies and main score. It never changes anything.
+* **`check-env`** checks the Python packages, regenerates the 25 committed seed-0 graphs and
+  compares them edge by edge (so you know this machine builds exactly the same graphs as
+  everyone else), checks the results folder is writable, and for a model checks its weights.
+  Importing torch is skipped outside jobs because login nodes kill such processes.
+* **`show-prompt`** rebuilds, from the logs, the exact prompt a given agent received in a given
+  round (`r03-n002` = round 3, agent 2) and confirms it matches the logged fingerprint.
+
+### 2.4 `./submit_chain.sh` — one long experiment over several jobs
+
+```bash
+JOBS=2 MODEL=qwen8 TASK=consensus TOPOLOGY=ba N_AGENTS=112 ROUNDS=10 SEED=2 ./submit_chain.sh
+```
+
+It counts your jobs in the queue and refuses to go above 4. It then submits `JOBS` copies of the
+same command, each waiting for the previous one (`--dependency=afterok`). The first job runs until
+its time is nearly up and checkpoints; the second resumes from there. If the experiment is already
+finished, later jobs exit within seconds without loading the model. *Not yet run on Explorer.*
+
+### 2.5 `neuromesh report` — tables and figures (on a computer with pandas)
+
+```bash
+rsync -a explorer:/courses/CS5130.202710/students/pitta.a/neuromesh/results/ results/explorer/
+neuromesh report results/explorer --out results/report
+```
+
+It reads every experiment folder and writes `status.csv` (every experiment), `metrics.csv` (one
+row per finished run: scores, tokens, validity, baseline, model, prompt version),
+`summary.csv` (means and 95 % intervals per condition, valid runs only), one figure per model
+and prompt version, and `runs.jsonl`/`calls.jsonl` in Track C's table format. Different models,
+prompt versions and evidence types (mock, local, Explorer, legacy) are never pooled.
+
+### 2.6 Old scripts (unchanged)
+
+`sbatch run.sbatch` without `TASK` still runs the ring prototype (`prototype_network.py`),
+`SCRIPT=example_agents.py sbatch run.sbatch` the two-agent demo, and `queue_remaining.sh` keeps
+working. Their outputs go to `hpc/results/` and are not study results.
+
+### 2.7 Local commands (your PC, no GPU or paid API needed)
+
+```bash
+source .venv/bin/activate
+pytest                                   # 2,805 tests, about 1 minute
+neuromesh run-one --model mock --task consensus --topology ws --n 14 --seed 0
+neuromesh run configs/mock_matrix.yaml   # all 75 conditions with the rule-based mock, ~5 s
+OLLAMA_HOST=http://127.0.0.1:11434 neuromesh run configs/local_pilot.yaml   # a small real model via Ollama
+```
+
+The `mock` model is a set of rule-based agents that speak the real JSON protocol; it reproduces
+Track C's reference agents exactly and is used to test the whole pipeline without a GPU.
+
+---
+
+## 3. What a finished experiment folder contains
+
+`results/<model>/<experiment id>/`, e.g. `results/qwen8/qwen8_consensus_er_n007_r10_s0/`:
+
+| File | What is in it |
+| --- | --- |
+| `summary.json` | **read this first**: status, scores, share of valid replies, tokens, timing, baseline scores, final answers, one entry per job that worked on it |
+| `config.json` | exactly what was run: settings, model and weights revision, prompt version, git commit, packages, machine |
+| `calls.jsonl` | one line per agent turn: the model's raw reply (each attempt), whether it was valid, the accepted state and messages, tokens, seconds |
+| `rounds.jsonl` | one line per round: valid replies, messages delivered, tokens, scores so far |
+| `baseline.json` | the single-agent answer and its scores |
+| `graph.json`, `instance.json` | the exact network and task (with answer key) |
+| `run.log` | what happened, with times and Slurm job ids |
+| `checkpoint.json` | only while unfinished: where to continue |
+
+Status values: `completed` (finished, at least 80 % valid replies), `invalid_output` (finished but
+too many invalid replies — kept, flagged, left out of summaries), `checkpointed` (stopped on
+purpose, run again), `failed` (an error; run again to resume), `running`, `pending`.
+**A Slurm `COMPLETED` only means the job exited — the experiment's status is in `summary.json`.**
+
+---
+
+## 4. How stopping and resuming works
+
+* Each agent turn is appended to `calls.jsonl` as soon as it finishes.
+* Running the same command again **replays** the logged turns without calling the model (and
+  checks that every rebuilt prompt matches the logged one), then continues with the first missing
+  turn. No turn is generated twice, so tokens and messages are never double counted.
+* Messages are delivered only when a whole round is complete, so stopping mid-round is safe.
+* A job killed without warning may leave `run.lock`; the next job sees the old job is gone and
+  takes over.
+* If something that defines the experiment changed (model weights, decoding, prompt version,
+  graph), resuming is refused with a clear message; `FORCE_NEW=1` archives the old folder (never
+  deletes it) and starts again.
+
+---
+
+## 5. What has been run on Explorer (Dec 2, 2026)
+
+| When (EST) | What | Result |
+| --- | --- | --- |
+| 01:40–01:55 | Read-only inspection: queue (empty), job history, the `neuromesh` folder, Python packages, partitions; a temporary separate clone `neuromesh-validation` with `DRY_RUN` and `sbatch --test-only` checks (no job) | found: no pydantic in `.runtime/env`; weights for qwen8, qwen4, deepseek8, moonlight16 present |
+| 09:49 | Temporary clone deleted at your request (it only held code and two links) | your env and weights untouched |
+| 09:50 | `neuromesh` switched to branch `feat/complete-neuromesh-pipeline` (`git fetch` + `checkout`) | only tracked code files changed |
+| 09:50 | 20 old prototype result folders + 29 old Slurm logs **moved** to `neuromesh/legacy/` with a README classifying each run | nothing deleted; copy also on the PC |
+| 09:50 | **Job 12328323** `sbatch setup_runner.sbatch` (CPU, `short`, node c0633, ran 09:50:28–09:50:39) | COMPLETED in 11 s: pydantic + 3 helpers in `hpc/.runtime/pydeps`; check-env 0 failures; 25/25 graphs identical |
+| 09:52 | **Job 12328391** `MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch` (`sharing`, L40S, node d4047, ran 09:53:39–10:03:18) | COMPLETED in 9 min 39 s; 3 experiments, see below |
+| 10:06, 10:10 | `git pull` (documentation and a `check-env` fix) | code at `9578d08` |
+| 10:08–10:12 | `./nm status`, `./nm check-env --model qwen8` on the login node | work (check-env adjusted not to import torch there, which the login node kills) |
+
+No other job was submitted. `setup.sbatch` was not run; `.runtime/env`, the model weights and the
+Hugging Face cache were not changed. A brief Slurm configuration error on one login node made one
+`scancel` and one `sbatch` fail; the queue was checked afterwards and nothing extra was submitted.
+
+**Job 12328391 results** (Qwen3-8B, ER graph, 7 agents, 10 rounds, seed 0; `results/qwen8/`):
+
+| Task | Status | Valid replies | Result | Baseline | Seconds per turn | Tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| fact propagation | completed | 70/70 | readout fidelity 1.00, no distortion, facts reached the readout in 2 rounds (fastest possible) | 1.00 | 2.9 | 107,815 |
+| consensus | completed | 70/70 | agreement 0.86 (6 of 7 agents), up from 0.71 at the start; no unanimity | valid vote | 1.7 | 84,270 |
+| aggregation | completed | 64/70 | all 7 values reached the readout agent (values complete 1.00) but its sum was wrong (317 instead of 262), so exact accuracy 0.00 | 1.00 | 2.7 | 101,779 |
+
+812 messages were delivered; none were dropped or cut. The 6 invalid aggregation replies wrote the
+sum as a formula (`"sum": 20+59+24+42+76`), which is not valid JSON; the retry fixed 4 of 10 such
+first attempts. A clearer instruction for this is the proposed next change (not made yet).
+
+**Old prototype runs (now in `neuromesh/legacy/`):** 20 ring-prototype consensus runs from
+Nov 24–Dec 1 — 19 complete with some invalid replies (Qwen3-8B 94–96 % valid, Qwen3-4B 90 %,
+DeepSeek 34–59 %), 1 interrupted (cancelled job). They are not study results (the ring is not one
+of the five topologies).
+
+---
+
+## 6. What has been run locally (PC, RTX 5060)
+
+* **Tests:** 2,805 passed — every topology × task × size with the mock, synchronous delivery,
+  privacy, JSON handling, interruptions at every point (including real kill signals), damaged
+  files, N = 112.
+* **Real small model** (Qwen2.5-7B already installed in Ollama; development evidence, not study
+  results), used to develop the prompt before spending GPU time:
+
+  | Folder | Prompt | Runs | What it showed |
+  | --- | --- | --- | --- |
+  | `results/local-dev` | v1 | 8 | agents invented fact codes ("1234, 5678, …") and they spread (ER N = 14 fidelity 0.00) |
+  | `results/local-dev-uninterrupted` | v1 | 1 | a run interrupted mid-round and resumed was identical turn for turn to this uninterrupted copy |
+  | `results/local-v2` | v2 | 30 | no more invented codes in round 1, but some agents sent "Passing on the facts I know." without the codes |
+  | `results/local-v3` | v3 (current) | 30 | all 30 completed, 100 % valid replies (3,150 turns, 1.3 s per turn); see below |
+
+  Prompt v3, all 5 topologies × 3 tasks at N = 7 and 14, seed 0 (one run per cell, so no
+  confidence intervals — a check that everything works, not a finding):
+
+  | Task (score) | N | ER | WS | BA | Modular | Yeo-SBM |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | fact propagation (readout fidelity) | 7 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+  | | 14 | 1.00 | 1.00 | 0.50 | 1.00 | 1.00 |
+  | consensus (agreement) | 7 | 1.00 | 0.71 | 1.00 | 0.57 | 0.57 |
+  | | 14 | 1.00 | 0.71 | 0.64 | 0.64 | 0.50 |
+  | aggregation (all 7 values at the readout) | 7 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+  | | 14 | 0.00 | 1.00 | 1.00 | 0.00 | 0.00 |
+
+  The small model never got the aggregation **sum** right (exact accuracy 0.00 in all 10 cells) even
+  when every value had arrived — the arithmetic failure Track C already saw in the baseline, which
+  is why `values_complete` is reported separately.
+
+---
+
+## 7. More detail
+
+* [`hpc/README.md`](hpc/README.md) — the full Explorer guide: every variable, one command per size,
+  topology and task, job chains and the 4-job limit, monitoring, troubleshooting, merging results.
+* [`docs/track_d.md`](docs/track_d.md) — runner, files, statuses, resume rules.
+* [`docs/track_b.md`](docs/track_b.md) — prompts, reply rules, round engine, model settings.
+* [`docs/pipeline_audit.md`](docs/pipeline_audit.md) — what existed, what was changed and why,
+  known limitations and confounds.
