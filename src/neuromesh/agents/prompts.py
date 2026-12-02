@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 from neuromesh.contracts import INPUT_ROLE, MAX_MESSAGE_WORDS, READOUT_ROLE, YEO7
 
@@ -27,7 +28,11 @@ from neuromesh.contracts import INPUT_ROLE, MAX_MESSAGE_WORDS, READOUT_ROLE, YEO
 #: v2 -> v3: some agents then wrote messages like "Passing on the facts I know." without the
 #: codes, as if neighbours could see their state. v3 says that neighbours receive only message
 #: text and gives each task a content-bearing message template.
-PROMPT_VERSION = "nm-prompt-v3"
+#: v3 -> v4: Qwen3-8B on Explorer sometimes wrote the aggregation sum as a formula
+#: ("sum": 20+59+...), which is not JSON, and the generic retry note made some agents answer
+#: again with fewer values. v4 asks for the sum as one plain integer, and the retry note names
+#: the specific format problem and asks the agent to keep everything it knows.
+PROMPT_VERSION = "nm-prompt-v4"
 DATA_MARKER = "ROUND_DATA_JSON: "
 
 ROLE_LABEL = {
@@ -83,16 +88,18 @@ TASK_RULES = {
         "Each of the seven brain networks (" + ", ".join(YEO7) + ") holds one secret integer "
         "that only its own agents know at the start. Goal: by the last round every "
         "Frontoparietal agent knows all seven values and their sum. Keep every value you know "
-        "in state.values and the sum of the values you know in state.sum. Only include values "
-        "you actually received; never guess or invent a value. Share the values you know with "
-        "your neighbours."
+        "in state.values and the sum of the values you know in state.sum. Write state.sum as "
+        "one plain whole number that you have already added up, never as a formula (no + "
+        "signs inside the JSON). Only include values you actually received; never guess or "
+        "invent a value. Share the values you know with your neighbours."
     ),
 }
 
 STATE_FORMAT = {
     "fact_propagation": '"state": {"facts": {"F1": "<code>", ...}} with every fact you know',
     "consensus": '"state": {"vote": <0 or 1>}',
-    "aggregation": '"state": {"values": {"<network>": <integer>, ...}, "sum": <integer>}',
+    "aggregation": ('"state": {"values": {"<network>": <integer>, ...}, "sum": <integer>}, '
+                    "where sum is a single whole number, not a formula"),
 }
 
 #: What a message should carry, per task (neighbours never see the sender's state).
@@ -242,12 +249,26 @@ def chat_messages(system: str, history: list[tuple[str, str]], user: str) -> lis
     return msgs
 
 
-def retry_note(status: str, error: str | None) -> str:
-    """Appended to the round message when an invalid reply is retried."""
-    reason = error or status
-    note = f"\n\nYour last answer could not be used ({reason})."
+#: A number followed by an arithmetic operator inside a JSON value, e.g. "sum": 20+59.
+_FORMULA = re.compile(r":\s*-?\d+(?:\.\d+)?\s*[+*/]\s*\d")
+
+
+def retry_note(status: str, error: str | None, raw: str = "") -> str:
+    """Appended to the round message when an invalid reply is retried.
+
+    It names the format problem when it can be recognised in the raw reply, and asks the
+    agent to keep everything it knows. It never contains task content or answers.
+    """
+    note = f"\n\nYour last answer could not be used ({error or status})."
     if status == "truncated":
         note += ' It was too long: use the key "all" for one shared message and keep it short.'
+    elif _FORMULA.search(raw or ""):
+        note += (" It contained a formula where a number belongs: every number in the JSON "
+                 "must be one plain whole number that you have already worked out.")
+    elif status in ("invalid_json", "schema_error"):
+        note += (" It must be exactly one valid JSON object with double quotes, plain numbers "
+                 "and no comments.")
+    note += " Keep all the information you know; only fix the format."
     return note + ' Reply again with only the JSON object {"messages": {...}, "state": {...}}.'
 
 

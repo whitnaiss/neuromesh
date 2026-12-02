@@ -20,7 +20,13 @@ rule-based mock, an `R`-round engine run equals Track C's `run_reference(rounds=
 all 5 topologies × 3 tasks × 5 sizes and the N = 112 removals
 (`tests/agents/test_reference_equivalence.py`).
 
-## 2. Prompts (`agents/prompts.py`, version `nm-prompt-v2`)
+## 2. Prompts (`agents/prompts.py`, version `nm-prompt-v4`)
+
+**v3** (Dec 2): neighbours receive only message text, never the sender's state; each task gets a
+content-bearing message template (v2 agents wrote "Passing on the facts I know." without codes).
+**v4** (Dec 2): the aggregation sum must be one plain integer, never a formula (Qwen3-8B wrote
+`"sum": 20+59+...`, which is not JSON), and the retry note names the recognised format problem
+and asks the agent to keep everything it knows (generic notes made some agents drop values).
 
 **Version history.** `v1` → `v2` (Dec 2): in local Qwen2.5-7B development runs, agents that had
 received nothing invented fact codes in round 1 ("1234, 5678, …", the shape of the populated

@@ -264,3 +264,48 @@ def test_faulty_mock_is_deterministic_and_rate_based():
     assert 25 <= hit <= 75
     with pytest.raises(ValueError):
         FaultyMockClient(plan={"r01-n000": "nonsense"})
+
+
+# ---------------------------------------------------------------- batched generation
+class FakeBatchLLM(FakeLocalLLM):
+    def __init__(self, outputs, batch_fails=False):
+        super().__init__(outputs)
+        self.batch_calls, self.batch_fails = [], batch_fails
+
+    def generate_batch_with_stats(self, conversations, max_new_tokens=None, **kw):
+        self.batch_calls.append((len(conversations), max_new_tokens, kw))
+        if self.batch_fails:
+            class OutOfMemoryError(RuntimeError):
+                pass
+            raise OutOfMemoryError("CUDA out of memory")
+        return [{**out('{"messages": {}, "state": {"vote": 1}}', ct=7, lat=0.25),
+                 "batch_latency_seconds": 1.0, "batch_size": len(conversations)}
+                for _ in conversations]
+
+
+def batch_requests(k=4):
+    return [EngineRequest(agent_id=i, messages=[{"role": "user", "content": f"go {i}"}],
+                          max_tokens=100, temperature=0.0, seed=i) for i in range(k)]
+
+
+def test_batch_is_one_gpu_call_and_keeps_order():
+    fake = FakeBatchLLM([])
+    resps = LocalHFClient("qwen8", llm=fake).generate(batch_requests(4))
+    assert len(fake.batch_calls) == 1 and fake.batch_calls[0][:2] == (4, 100)
+    assert [r.agent_id for r in resps] == [0, 1, 2, 3]
+    assert all(r.extra["batch_size"] == 4 and r.extra["batch_latency_s"] == 1.0 for r in resps)
+    assert all(r.latency_s == 0.25 for r in resps)
+
+
+def test_batch_out_of_memory_falls_back_to_one_at_a_time():
+    fake = FakeBatchLLM([out('{"messages": {}, "state": {"vote": 0}}')] * 3, batch_fails=True)
+    resps = LocalHFClient("qwen8", llm=fake).generate(batch_requests(3))
+    assert len(fake.batch_calls) == 2  # tried twice (OOM retry), then fell back
+    assert [c[0] for c in fake.calls] == ["generate"] * 3
+    assert all(r.error is None and "batch_size" not in r.extra for r in resps)
+
+
+def test_single_request_never_uses_the_batch_path():
+    fake = FakeBatchLLM([out('{"messages": {}, "state": {"vote": 0}}')])
+    LocalHFClient("qwen8", llm=fake).generate(batch_requests(1))
+    assert fake.batch_calls == [] and len(fake.calls) == 1

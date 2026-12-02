@@ -90,16 +90,27 @@ class LocalHFClient:
                     return None
         return None
 
+    def _decoding(self, r: LLMRequest) -> dict:
+        return {"temperature": r.temperature, "top_p": self.top_p, "seed": r.seed}
+
     def _one(self, r: LLMRequest) -> ModelResponse:
-        decoding = {"temperature": r.temperature, "top_p": self.top_p, "seed": r.seed}
-        out = self._call(self.llm.generate_with_stats, r.messages, r.max_tokens, **decoding)
+        out = self._call(self.llm.generate_with_stats, r.messages, r.max_tokens,
+                         **self._decoding(r))
         if out is None:
             return ModelResponse(agent_id=r.agent_id, text="", error="CUDA out of memory")
+        return self._respond(r, out)
+
+    def _respond(self, r: LLMRequest, out: dict) -> ModelResponse:
+        """One raw generation -> response: forced final answer and reasoning split."""
+        decoding = self._decoding(r)
         text = out["text"]
         finish = out.get("finish_reason")
         prompt_tokens, completion = int(out["prompt_tokens"]), int(out["completion_tokens"])
         latency = float(out["latency_seconds"])
         extra: dict = {}
+        if "batch_latency_seconds" in out:
+            extra.update(batch_latency_s=float(out["batch_latency_seconds"]),
+                         batch_size=int(out["batch_size"]))
         if (self.reasoning and self.answer_budget and THINK_CLOSE not in text.lower()
                 and finish == "length"):
             prefix = f"{text}\n{THINK_CLOSE}\n\n"
@@ -123,6 +134,18 @@ class LocalHFClient:
                              finish_reason=finish, extra=extra)
 
     def generate(self, requests: list[LLMRequest]) -> list[LLMResponse]:
+        """One GPU call for the whole batch when possible, else one request at a time.
+
+        The engine sends ``batch_size`` agents of one round together; they all share the
+        token limit and temperature. If the batch does not fit in GPU memory, the same
+        requests are answered one by one instead.
+        """
+        uniform = len({(r.max_tokens, r.temperature) for r in requests}) == 1
+        if len(requests) > 1 and uniform and hasattr(self.llm, "generate_batch_with_stats"):
+            outs = self._call(self.llm.generate_batch_with_stats, [r.messages for r in requests],
+                              requests[0].max_tokens, **self._decoding(requests[0]))
+            if outs is not None:
+                return [self._respond(r, o) for r, o in zip(requests, outs, strict=True)]
         return [self._one(r) for r in requests]
 
     def describe(self) -> dict:

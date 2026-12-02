@@ -424,7 +424,11 @@ def _run_locked(spec, profile, llm, options, stop, model_info, exp_id, exp_dir, 
         logged_ids.add(res.call_id)
         segment["calls_made"] += 1
         lock.heartbeat()
-        stop.observe(res.latency_s)
+        # With batching, one GPU call answers many agents: the deadline margin must cover the
+        # whole batch, not one agent's share of it.
+        batch = max([float((a.get("extra") or {}).get("batch_latency_s") or 0.0)
+                     for a in res.attempts] + [0.0])
+        stop.observe(max(res.latency_s, batch))
         if time.monotonic() - state["last_ckpt"] >= options.checkpoint_every_s:
             checkpoint("running")
 

@@ -160,3 +160,22 @@ def test_aggregation_sum_expression_is_dropped_not_fatal():
 
 def test_aggregation_values_must_be_an_object():
     assert parse(reply({"values": 3}), "aggregation").status == p.SCHEMA_ERROR
+
+
+# ---------------------------------------------------------------- retry notes (prompt v4)
+def test_retry_note_names_a_formula_and_never_contains_task_content():
+    from neuromesh.agents.prompts import retry_note
+
+    raw = '{"messages": {"all": "x"}, "state": {"values": {"visual": 24}, "sum": 24+59}}'
+    note = retry_note("invalid_json", "no valid JSON object found", raw)
+    assert "formula" in note and "Keep all the information you know" in note
+    assert "24" not in note and "59" not in note  # no content from the reply or the task
+    assert "formula" not in retry_note("invalid_json", "no valid JSON object found", "prose")
+    assert "too long" in retry_note("truncated", "cut off", raw)
+
+
+def test_aggregation_prompt_asks_for_a_plain_integer_sum():
+    from neuromesh.agents.prompts import system_prompt
+
+    text = system_prompt(3, "frontoparietal", "aggregation", [1, 2], "secret")
+    assert "never as a formula" in text and "single whole number" in text

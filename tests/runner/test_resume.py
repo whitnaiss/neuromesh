@@ -337,3 +337,26 @@ def test_node_local_storage_is_refused_inside_slurm(tmp_path, monkeypatch):
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     with pytest.raises(IncompatibleRun, match="node-local"):
         run_experiment(spec(), MOCK, MockLLMClient(), options(tmp_path / "results"))
+
+
+def test_deadline_margin_covers_a_whole_batch(tmp_path):
+    clock = {"t": 0.0}
+
+    class SlowBatches(MockLLMClient):
+        """Each call reports a small per-agent share but a long batch time."""
+
+        def generate(self, requests):
+            clock["t"] += 60.0  # the whole batch really takes 60 s
+            out = super().generate(requests)
+            for resp in out:
+                resp.latency_s = 1.0 / len(requests)
+                resp.extra = {"batch_latency_s": 60.0, "batch_size": len(requests)}
+            return out
+
+    stop = StopControl(deadline=200.0, safety_margin_s=1.0, clock=lambda: clock["t"])
+    opts = RunOptions(results_dir=tmp_path, fsync=False, quiet=True, batch_size=7)
+    report = run_experiment(spec(n=7, rounds=10), MOCK, SlowBatches(), opts, stop)
+    # margin = 2 x 60 s batch: stops after round 2 (a per-agent margin of 2 x 8.6 s would
+    # only stop after round 4)
+    assert report.status == "checkpointed" and report.rounds_completed == 2
+    assert stop.margin() >= 120.0

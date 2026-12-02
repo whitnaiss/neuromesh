@@ -116,6 +116,61 @@ class LocalLLM:
         ).to("cuda")
         return self._run(inputs, self._limit(max_new_tokens), temperature, top_p, seed)
 
+    def generate_batch_with_stats(self, conversations, max_new_tokens=None, *, temperature=None,
+                                  top_p=None, seed=None):
+        """Answer several independent conversations in one GPU call (left padding).
+
+        Returns one dict per conversation, like generate_with_stats. ``latency_seconds`` is
+        the batch time shared equally; ``batch_latency_seconds`` is the whole batch. Greedy
+        results can differ slightly from one-at-a-time generation, because padding changes
+        the floating-point arithmetic; use one batch size for a whole study.
+        """
+        if not conversations:
+            return []
+        settings = {"tokenize": False, "add_generation_prompt": True}
+        if self.name in ("qwen4", "qwen8"):
+            settings["enable_thinking"] = False
+        texts = [self.tokenizer.apply_chat_template(self._prepare_messages(m), **settings)
+                 for m in conversations]
+        tokenizer = self.tokenizer
+        if tokenizer.pad_token_id is None:
+            tokenizer.pad_token = tokenizer.eos_token
+        side, tokenizer.padding_side = tokenizer.padding_side, "left"
+        try:
+            inputs = tokenizer(texts, return_tensors="pt", padding=True,
+                               add_special_tokens=False).to("cuda")
+        finally:
+            tokenizer.padding_side = side
+        limit = self._limit(max_new_tokens)
+        generation = self._generation(limit, temperature, top_p)
+        generation["pad_token_id"] = tokenizer.pad_token_id
+        if generation["do_sample"] and seed is not None:
+            self.torch.manual_seed(int(seed))
+        width = int(inputs["input_ids"].shape[-1])
+        started = perf_counter()
+        with self.torch.inference_mode():
+            output = self.model.generate(**inputs, **generation)
+        self.torch.cuda.synchronize()
+        latency = perf_counter() - started
+        eos_ids = self._eos_ids()
+        results = []
+        for i in range(len(texts)):
+            ids = output[i][width:].tolist()
+            end = next((j + 1 for j, token in enumerate(ids) if token in eos_ids), len(ids))
+            ids = ids[:end]  # everything after the first end token is padding
+            finish = "stop" if ids and ids[-1] in eos_ids else (
+                "length" if len(ids) >= limit else "stop")
+            results.append({
+                "text": tokenizer.decode(ids, skip_special_tokens=True).strip(),
+                "prompt_tokens": int(inputs["attention_mask"][i].sum()),
+                "completion_tokens": len(ids),
+                "latency_seconds": round(latency / len(texts), 3),
+                "batch_latency_seconds": round(latency, 3),
+                "batch_size": len(texts),
+                "finish_reason": finish,
+            })
+        return results
+
     def generation_settings(self, max_new_tokens=None, temperature=None, top_p=None):
         """The decoding settings a call would use (for experiment logs)."""
         settings = self._generation(self._limit(max_new_tokens), temperature, top_p)
@@ -174,12 +229,15 @@ class LocalLLM:
             "finish_reason": self._finish_reason(new_ids, limit),
         }
 
-    def _finish_reason(self, new_ids, limit):
+    def _eos_ids(self):
         eos = self.model.generation_config.eos_token_id
         eos_ids = set(eos if isinstance(eos, (list, tuple)) else [eos])
         eos_ids.add(self.tokenizer.eos_token_id)
         eos_ids.discard(None)
-        if len(new_ids) and int(new_ids[-1]) in eos_ids:
+        return eos_ids
+
+    def _finish_reason(self, new_ids, limit):
+        if len(new_ids) and int(new_ids[-1]) in self._eos_ids():
             return "stop"
         return "length" if len(new_ids) >= limit else "stop"
 

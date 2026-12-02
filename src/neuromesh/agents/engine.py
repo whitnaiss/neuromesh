@@ -296,7 +296,8 @@ class RoundEngine:
             if not active:
                 break
             for v in active:
-                note = prompts.retry_note(parsed[v].status, parsed[v].error)
+                raw = attempts[v][-1]["raw_text"] or ""
+                note = prompts.retry_note(parsed[v].status, parsed[v].error, raw)
                 last = dict(chats[v][-1], content=chats[v][-1]["content"] + note)
                 current[v] = chats[v][:-1] + [last]
         out = []
@@ -379,6 +380,10 @@ class RoundEngine:
                         "logged one (code, prompt or configuration changed since the run "
                         "started); start a new run instead of resuming")
                 results[v] = logged
+            if todo and s.batch_size > 1:
+                # Group prompts of similar length into the same batch (less padding on the
+                # GPU). Calls within a round are independent, so order cannot change results.
+                todo.sort(key=lambda v: (sum(len(m["content"]) for m in chats[v]), v))
             if todo:
                 snapshot = self._snapshot(r, memory, inbox, history, valid)
                 if self.on_round_start:
