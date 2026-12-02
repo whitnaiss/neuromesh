@@ -24,7 +24,10 @@ from neuromesh.contracts import INPUT_ROLE, MAX_MESSAGE_WORDS, READOUT_ROLE, YEO
 #: invented fact codes in round 1 (copying the shape of the populated example state) and the
 #: invented codes spread. v2 states that an agent with nothing received reports an empty
 #: state and shows that case first in the examples. v1 runs are kept and labelled by version.
-PROMPT_VERSION = "nm-prompt-v2"
+#: v2 -> v3: some agents then wrote messages like "Passing on the facts I know." without the
+#: codes, as if neighbours could see their state. v3 says that neighbours receive only message
+#: text and gives each task a content-bearing message template.
+PROMPT_VERSION = "nm-prompt-v3"
 DATA_MARKER = "ROUND_DATA_JSON: "
 
 ROLE_LABEL = {
@@ -92,6 +95,13 @@ STATE_FORMAT = {
     "aggregation": '"state": {"values": {"<network>": <integer>, ...}, "sum": <integer>}',
 }
 
+#: What a message should carry, per task (neighbours never see the sender's state).
+MESSAGE_HINT = {
+    "fact_propagation": "<every fact you know, written as F1=<code>; or: no facts yet>",
+    "consensus": "<your current vote and, briefly, why>",
+    "aggregation": "<every value you know, written as network=<integer>>",
+}
+
 #: Example states, shown in this order. The first fact-propagation example is the empty
 #: state (see the v2 note on PROMPT_VERSION); no example contains real-looking values.
 EXAMPLE_STATES = {
@@ -133,8 +143,9 @@ def system_prompt(
         duty += " You are an input agent for this task."
     if role == READOUT_ROLE:
         duty += " Your state is read out as the network's answer."
-    example_msgs = '{"all": "<your message>"}' if (neighbours and allow_broadcast) else (
-        f'{{"{neighbours[0]}": "<your message>"}}' if neighbours else "{}"
+    hint = MESSAGE_HINT[task]
+    example_msgs = f'{{"all": "{hint}"}}' if (neighbours and allow_broadcast) else (
+        f'{{"{neighbours[0]}": "{hint}"}}' if neighbours else "{}"
     )
     lines = [
         f"You are agent {agent_id} in a network of AI agents that can only talk to their "
@@ -150,6 +161,8 @@ def system_prompt(
     lines += [
         "",
         "Every round you receive the messages your neighbours sent in the previous round. "
+        "Your neighbours cannot see your state: they receive only the text of your messages, "
+        "so write the information you want to share into the message itself. "
         "Reply with exactly one JSON object and nothing else:",
         '{"messages": {...}, "state": {...}}',
         f'- "messages": maps a recipient to the text it receives. {routing} '

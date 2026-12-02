@@ -106,7 +106,7 @@ fi
 
 # ------------------------------------------------------------------ scientific runner
 [ -z "${SCRIPT:-}" ] || die "SCRIPT selects a legacy script; do not combine it with TASK/TOPOLOGY/CONFIG"
-PYDEPS=$(abspath "${NEUROMESH_PYDEPS:-$HPC_DIR/.pydeps}")
+PYDEPS=$(abspath "${NEUROMESH_PYDEPS:-$RUNTIME_DIR/pydeps}")  # made by setup_runner.sbatch
 export PYTHONPATH="$REPO_ROOT/src${PYDEPS:+:$PYDEPS}${PYTHONPATH:+:$PYTHONPATH}"
 if ! missing=$("$PY" - <<'PYCHECK'
 import importlib.util
@@ -115,7 +115,7 @@ print(" ".join(missing))
 raise SystemExit(1 if missing else 0)
 PYCHECK
 ); then
-  die "the Python at $PY is missing: $missing. The scientific runner needs networkx, numpy, pydantic and pyyaml (hpc/README.md, 'Python packages'). Do not run setup.sbatch for this."
+  die "the Python at $PY is missing: $missing (looked also in $PYDEPS). Run 'sbatch setup_runner.sbatch' once from hpc/ (CPU job; adds pydantic without touching the env). See hpc/README.md. Do not run setup.sbatch for this."
 fi
 
 ARGS=(--model "$MODEL" --results-dir "$(abspath "${RESULTS_DIR:-$REPO_ROOT/results}")")

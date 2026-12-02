@@ -1,0 +1,12 @@
+# Explorer validation: ONE Qwen3-8B job running all three tasks at N=7 (ER, seed 0, 10 rounds).
+#   cd hpc && MODEL=qwen8 CONFIG=../configs/explorer_smoke.yaml sbatch run.sbatch
+# About 3 x 70 agent turns + 3 baseline calls; fits one 45-minute L40S allocation.
+name: explorer_smoke
+topologies: [er]
+scales: [7]
+tasks: [fact_propagation, consensus, aggregation]
+seeds: [0]
+rounds: 10
+llm:
+  backend: hf_local
+  model: qwen8
