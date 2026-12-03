@@ -244,7 +244,7 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 
 ---
 
-## 5. What has been run on Explorer (Dec 2, 2026)
+## 5. What has been run on Explorer (Dec 2–3, 2026)
 
 | When (EST) | What | Result |
 | --- | --- | --- |
@@ -274,12 +274,23 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | 21:52 | A100 follow-up **12337005** changed from `afterok` to `afterany` on 12334899 (`scontrol update`): if the A100 job and the L40S chains meet in the 112-agent block, it ends with code 3 (an experiment locked by the other job), which would have stranded an `afterok` follow-up. 12334899 still waits for an A100 (no start estimate) | — |
 | 21:52, 22:05 | **Job 12350653** backup (CPU), then **12351176** (`-t 02:00:00`, `afterany` on 12350653) | Google Drive accepts about 14 files per minute; the 1180 new files need more than the default 30-minute limit, so the second job continues the copy (`rclone copy` resumes; nothing is lost) |
 | 22:10 | Results copied to the PC (`rsync`, read-only on Explorer) into `results/explorer-study/`; `neuromesh report` run on the 145 finished runs | the report pipeline works on real study data (`results/report-study-partial/`) |
+| 22:10–00:00 | Chains continued: **12352857 → 12354152** (shard 1), **12350842 → 12353181 → 12354550** (shard 2). Shard 1 reached the 112-agent block: the first two 112-agent runs (fact propagation, ER, seeds 0 and 2) took 20.5 and 17.4 min on the L40S, so each 1-hour job fits 2–3 of them | 176/285 finished at 00:00 (core 174/180); left: shard 1 about 16 L40S-hours, shard 2 about 20 |
+| Dec 3, 00:00 | All partitions the account can use checked (read-only `sacctmgr`, `sinfo`, `scontrol`); see below the table | the only free GPU that suits the study outside `sharing`: one H200 in `gpu-short` |
+| Dec 3, 00:02 | **Job 12354651** `nm-robust-h200` (your approval): `gpu-short`, 1×H200, 2 h, `CONFIG=../configs/robustness_s012_interleaved.yaml`, `BATCH_SIZE=16`, no `RESUBMIT`. The config (new; copied to Explorer with `scp`, the checkout itself unchanged) lists the same 60 runs as `robustness_s012.yaml` in seed → removal → topology order, so whatever the H200 finishes covers all five topologies about equally and the GPU type does not line up with topology. The L40S chains skip the runs it finishes (same experiment ids; a run is locked while a job works on it) | pending (Priority) at 00:03 |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`
 fail; the queue was checked afterwards and nothing extra was submitted. Account limits found on
 Dec 2: `sharing` runs at most 2 jobs at once (4 submitted); `gpu-short` and `gpu` have their own
 limits (see `hpc/README.md` §12).
+
+**Where else the study could run (checked Dec 3, 00:00).** `sharing` has many GPU types, but its
+limit of 2 running jobs is taken by the two L40S chains. `gpu-short` (2 h, 2 running) and `gpu`
+(8 h, 4 running) share the same nodes: 11 A100s (all busy) and 32 H200s (one free), plus V100s
+and T4s. `gpu-interactive` uses those nodes too but is meant for interactive sessions, so it is
+not used for batch runs. `courses-gpu` (1 day) has only P100s and V100s. V100, P100 and T4 GPUs
+have no bf16 support and 12–32 GB of memory, too little for 16 replies at once at 112 agents, so
+they cannot run the study model the way the L40S does. Each run records its GPU in `config.json`.
 
 **Job 12328391 results** (Qwen3-8B, ER graph, 7 agents, 10 rounds, seed 0; `results/qwen8/`):
 

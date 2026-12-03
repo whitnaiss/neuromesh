@@ -1,0 +1,72 @@
+# Qwen3-8B study, block 3 in a different order: the same 60 runs as robustness_s012.yaml (same
+# experiment ids, so finished runs are shared and skipped), listed seed -> removal -> topology.
+# A job that stops early has then covered all five topologies about equally, so the GPU a run
+# used does not line up with its topology. Used for the extra H200 job (Dec 3):
+#   MODEL=qwen8 CONFIG=../configs/robustness_s012_interleaved.yaml BATCH_SIZE=16 \
+#     sbatch -p gpu-short --gres=gpu:h200:1 -t 02:00:00 -J nm-robust-h200 run.sbatch
+name: robustness_s012_interleaved
+rounds: 10
+mean_degree: 4
+history_rounds: 3
+llm: {backend: hf_local, model: qwen8}
+experiments:
+  - {topology: er, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.1}}
+  - {topology: ws, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.1}}
+  - {topology: modular, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.1}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.1}}
+  - {topology: er, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.3}}
+  - {topology: ws, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.3}}
+  - {topology: ba, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.3}}
+  - {topology: modular, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.3}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 0, removal: {mode: random, fraction: 0.3}}
+  - {topology: er, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ws, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: modular, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: er, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: ws, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: ba, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: modular, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: er, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.1}}
+  - {topology: ws, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.1}}
+  - {topology: modular, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.1}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.1}}
+  - {topology: er, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.3}}
+  - {topology: ws, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.3}}
+  - {topology: ba, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.3}}
+  - {topology: modular, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.3}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 1, removal: {mode: random, fraction: 0.3}}
+  - {topology: er, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ws, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: modular, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: er, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: ws, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: ba, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: modular, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: er, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.1}}
+  - {topology: ws, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.1}}
+  - {topology: modular, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.1}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.1}}
+  - {topology: er, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.3}}
+  - {topology: ws, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.3}}
+  - {topology: ba, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.3}}
+  - {topology: modular, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.3}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 2, removal: {mode: random, fraction: 0.3}}
+  - {topology: er, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ws, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: modular, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: er, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: ws, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: ba, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: modular, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.3}}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.3}}

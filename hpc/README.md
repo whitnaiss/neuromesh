@@ -497,7 +497,12 @@ done
   agent turn one at a time and 1.15 s batched (2.3×; 0.7 s per turn for consensus at N = 56),
   628/630 vs 629/630 valid replies. Results in `results/timing/`.
 * Account limits (`sacctmgr`): `sharing` runs at most **2 jobs at once** (4 submitted, 1 h);
-  `gpu` 4 at once (8 submitted, 8 h, A100/H200); `gpu-short` 2 at once (2 h).
+  `gpu` 4 at once (8 submitted, 8 h, A100/H200); `gpu-short` 2 at once (2 h);
+  `gpu-interactive` 2 at once (2 h, the same nodes, meant for interactive sessions);
+  `courses-gpu` 2 at once (1 day, P100/V100 only: no bf16, too little memory for the study).
+  For an extra H200 job on block 3, use `configs/robustness_s012_interleaved.yaml` (the same
+  60 runs, ordered so a job that stops early covers every topology about equally):
+  `MODEL=qwen8 CONFIG=../configs/robustness_s012_interleaved.yaml BATCH_SIZE=16 sbatch -p gpu-short --gres=gpu:h200:1 -t 02:00:00 -J nm-robust-h200 run.sbatch`.
 
 **Local PC (RTX 5060 8 GB):**
 
