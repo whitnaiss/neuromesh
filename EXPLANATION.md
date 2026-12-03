@@ -615,8 +615,8 @@ continued across two jobs, and the start of the Qwen3-8B study.
    scientifically valid (core on the L40S; 112-agent and robustness blocks on two L40S chains and
    H200 jobs; the A100 jobs were cancelled after waiting more than 11 hours). Results for the two
    big blocks: to be written from the full report.
-2. Back up the results to Google Drive after each block (the backup of the finished study was
-   started on Dec 3, 09:01).
+2. ~~Back up the results to Google Drive.~~ Done on Dec 3, 10:34: all 285 runs on the Drive
+   (`gdrive:neuromesh/explorer/`), checked file by file (0 differences).
 3. Optional check that the GPU type does not matter (§12.1): a few H200 runs again on the L40S.
 4. Tables, confidence intervals and figures for the report (`neuromesh report`, on a computer
    with pandas).
