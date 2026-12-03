@@ -518,30 +518,109 @@ is about.
   sit is part of the shape. The input–readout distance is in the regression for that reason; the
   delay above is what remains after it.
 
-The 112-agent block (45 runs) and the robustness block (60 runs) finished on Dec 3 at 08:47, on
-two L40S chains and on H200 GPUs (about 2.4 times faster per run). GPU speed does not change the
-scores: every run has 10 rounds, the model always picks its most likely next word, and nothing
-inside a run has a time limit. Each run records its GPU.
+### 12.2 The 112-agent block: 45 runs (finished Dec 3)
 
-**Which GPU ran which shape (not balanced).** The H200 jobs went through their lists in an order
-that mixes the shapes, but the L40S chains went shape by shape (ER first) and had already done
-most of the ER, WS and BA runs when the H200 jobs started, so the H200 got the runs that were
-left, mostly Modular and Yeo-SBM:
+The three games on all five shapes with 112 agents, seeds 0, 1 and 2. Every run is
+scientifically valid: on average 99.8 % of the replies were valid (lowest run 99.0 %), and 2 of
+about 200,000 messages were dropped. Tables and figures for the whole study (285 runs):
+`results/report-study/`.
+
+| Game | 112 agents | Together with 14–56 agents |
+| --- | --- | --- |
+| Fact propagation | Fidelity 1.00 in every shape. Rounds until the readout agents hold half of the codes: ER 2.0, WS 2.7, BA 2.7, Modular 3.0, Yeo-SBM 3.0 | **The same order as before.** Over 14–112 agents (60 runs) every shape is slower than ER (all p < 0.01). Modular (+0.6 rounds) and Yeo-SBM (+0.7 rounds, both p < 0.001) stay slower once the structure of each graph is accounted for |
+| Consensus | Agreement 0.58–0.73; no run unanimous | **Not clearly.** Agreement keeps falling with size (−0.04 per doubling, p = 0.03); no shape differs from ER (all p > 0.28) |
+| Aggregation | All 7 values at 79–98 % of the readout agents; the sums are mostly wrong (2–50 % correct; one agent alone: 67 %) | **No.** The arithmetic is still the bottleneck. Slightly fewer readout agents get all 7 values as the group grows (−0.03 per doubling, p < 0.001); no shape differs clearly from ER |
+
+So at 112 agents the picture of §12.1 holds: the group structure (Modular, Yeo-SBM) slows the
+spread of information, and the shape does not change how well the agents agree or add up.
+
+### 12.3 Removing agents: 60 runs (finished Dec 3)
+
+The aggregation game with 112 agents, after removing 10 % or 30 % of the agents (11 or 33),
+either at random or the best-connected agents first (the links are counted again after each
+removal), seeds 0, 1 and 2. Every run is scientifically valid (on average 99.7 % valid replies,
+lowest run 99.0 %). Readout agents can be removed too; the scores count the ones that remain.
+
+**What the damaged graph still allows.** For each run the report now also works out, from the
+graph alone, how many readout agents could collect all 7 values within the 10 rounds (a value
+moves one link per round and round 1 has an empty inbox, so at most 9 links), and how many links
+that takes (`values_complete_ceiling` and `hops_to_all_values` in `metrics.csv`). The agents can
+never do better than this limit, and no run did. Share of readout agents with all 7 values, with
+the limit in brackets:
+
+| Removed | ER | WS | BA | Modular | Yeo-SBM |
+| --- | --- | --- | --- | --- | --- |
+| none | 0.90 (1.00) | 0.79 (1.00) | 0.98 (1.00) | 0.98 (1.00) | 0.94 (1.00) |
+| 10 %, at random | 0.95 (1.00) | 0.51 (1.00) | 0.98 (1.00) | 0.98 (0.98) | 0.63 (0.95) |
+| 30 %, at random | 0.67 (0.93) | 0.17 (0.93) | 0.84 (1.00) | 0.72 (0.97) | 0.60 (0.97) |
+| 10 %, best-connected first | 0.84 (1.00) | 0.40 (1.00) | **0.20 (0.59)** | 0.71 (0.93) | 0.70 (0.98) |
+| 30 %, best-connected first | 0.03 (0.07) | 0.00 (0.42) | 0.00 (0.00) | 0.00 (0.19) | 0.00 (0.00) |
+
+Links a readout agent needs to reach all 7 values, intact → 30 % removed at random: ER 2.4 → 3.0,
+WS 3.2 → 4.9, BA 2.2 → 2.5, Modular 3.1 → 4.4, Yeo-SBM 2.6 → 3.3.
+
+**Does the network shape matter? Yes, clearly, and in two different ways.**
+
+* **The graph falls apart.** BA has a few hubs with many links. Removing the best-connected 10 %
+  breaks it into many pieces (about 20, counted from the runs' `graph.json`): only 59 % of its
+  readout agents can still be reached by all 7 values, and 20 % got them (ER: 84 %). Removed at
+  random, the hubs mostly survive, the paths stay short (2.2–2.5 links) and BA is the most robust
+  shape (98 % and 84 %). Robust to random failure but fragile when the hubs are attacked: the
+  classic result for scale-free networks (Albert, Jeong and Barabási, *Nature* 2000), here for
+  a network of language-model agents.
+* **The values get lost on the way.** WS never falls apart at 10 % (limit 1.00), yet it loses
+  the most: 51 % at 10 % removed at random and 17 % at 30 %. Under random removal its readout
+  agents got only 35 % of what their graph allowed, against 84–91 % for ER, BA and Modular.
+  Longer paths are part of it: across the 65 runs where the graph still allowed something, the
+  more links needed, the smaller the share of the possible readout agents that got all 7 values
+  (Spearman −0.65, p < 10⁻⁸), and WS has the longest paths (3.2 links intact, 4.9 at 30 %). But
+  Modular needs almost as many links (3.9 against 4.2 on average under random removal) and keeps
+  88 %, so length is not the whole story. WS is also by far the most clustered shape (0.34,
+  the others 0.04–0.12), and in §12.1 clustering slowed the spread of facts too: in a web of
+  triangles much of what an agent hears, its neighbours already know (a guess, not tested).
+  Yeo-SBM also loses more than its limit explains (65 % of what its graph allows under random
+  removal) with short paths (3.0 links), perhaps because of the few links between its groups
+  (also a guess).
+* With 30 % of the best-connected agents removed, every shape falls apart (limit at most 0.42)
+  and almost nothing gets through.
+
+**How careful to be:** three seeds per condition. The big differences are clear (BA 98 % at
+random vs 20 % best-connected first, p = 0.006; ER 84 % vs BA 20 % best-connected first,
+p = 0.005; BA 84 % vs WS 17 % at 30 % random, p = 0.01; Welch t-tests on 3 runs each); smaller
+ones are not (ER 95 % vs WS 51 % at 10 % random, p = 0.09). The limit, the number of links and
+the clustering come from the graph alone; why WS and Yeo-SBM lose values that their graphs would
+let through is our reading, not a test. Most of the BA, Modular and Yeo-SBM runs of this block
+ran on an H200 (§12.4).
+
+### 12.4 Which GPU ran which shape
+
+The 112-agent and robustness blocks ran on two L40S chains and on H200 GPUs (about 2.4 times
+faster per run); the core block ran on the L40S only. GPU speed does not change the scores:
+every run has 10 rounds, the model always picks its most likely next word, and nothing inside a
+run has a time limit. Each run records its GPU (the report's compute table counts the runs per
+GPU type and shape).
+
+**Not balanced.** The H200 jobs went through their lists in an order that mixes the shapes, but
+the L40S chains went shape by shape (ER first) and had already done most of the ER, WS and BA
+runs when the H200 jobs started, so the H200 got the runs that were left, mostly Modular and
+Yeo-SBM:
 
 | Block | ER | WS | BA | Modular | Yeo-SBM |
 | --- | --- | --- | --- | --- | --- |
 | 112 agents, intact (L40S / H200) | 9 / 0 | 9 / 0 | 9 / 0 | 6 / 3 | 3 / 6 |
 | 112 agents, robustness (L40S / H200) | 8 / 4 | 7 / 5 | 2 / 10 | 1 / 11 | 1 / 11 |
 
-The core block (180 runs, 7–56 agents) ran on the L40S only. Both GPU types run the same model
-files at the same precision with the same software; the GPU only changes rounding in the last
-digits, which can change a reply where two words are almost equally likely, so a run might not
-come out word for word the same on the other GPU, but nothing makes one GPU better or worse at
-the games. A small check would settle it: run a few of the H200 runs again on the L40S (for
-example BA with 10 % targeted removal, 3 runs, about 1 L40S-hour) into a separate results folder
-and compare the scores. Not run yet.
+Both GPU types run the same model files at the same precision with the same software; the GPU
+only changes rounding in the last digits, which can change a reply where two words are almost
+equally likely (as batching does, `hpc/README.md`), so a run need not come out word for word the
+same on the other GPU, but nothing makes one GPU better or worse at the games. The core block
+(L40S only) shows the same shape effects as the 112-agent block.
 
-### 12.2 Explorer, Qwen3-8B (the study model), 7 agents, ER network, seed 0 (first check, Dec 2)
+**The check (Dec 3).** The three BA runs with 10 % best-connected first (all three ran on an
+H200) again on the L40S, into a separate folder (`results/gpu-check/` on Explorer;
+`configs/gpu_check_ba_targeted10.yaml`): result below once the runs finish.
+
+### 12.5 Explorer, Qwen3-8B (the study model), 7 agents, ER network, seed 0 (first check, Dec 2)
 
 | Game | Valid replies | Result | One agent alone |
 | --- | --- | --- | --- |
@@ -561,7 +640,7 @@ What happened inside:
   not valid JSON, so they counted as unreadable. This is the next thing to make clearer in the
   instructions.
 
-### 12.3 Laptop, Qwen2.5-7B (small development model), all shapes, 7 and 14 agents
+### 12.6 Laptop, Qwen2.5-7B (small development model), all shapes, 7 and 14 agents
 
 * **Fact propagation:** perfect (1.00) in 9 of 10 conditions; BA with 14 agents reached 0.50.
 * **Consensus:** full agreement on ER at both sizes and on BA with 7 agents; 0.50–0.71
@@ -573,9 +652,9 @@ What happened inside:
   forth in lockstep (0,1,0,1, …). Everyone copied the majority of the previous round at the same
   time, a known effect of synchronous voting.
 
-### 12.4 What the early checks did **not** tell us
+### 12.7 What the early checks did **not** tell us
 
-§12.2 and §12.3 were **checks that the system works**, not the experiment itself:
+§12.5 and §12.6 were **checks that the system works**, not the experiment itself:
 
 * one seed and one network per condition, so no averages or confidence intervals;
 * only 7 and 14 agents, while the interesting effects of size are expected at 56–112;
@@ -602,6 +681,9 @@ are removed.
   is frozen for the whole study, so results are never tuned afterwards.
 * **Random ER networks are redrawn until they are connected.** Every agent can be reached, which
   slightly changes what "random" means.
+* **Removing agents was tested on the aggregation game only** (112 agents, 10 % and 30 %).
+* **In the two big blocks the GPU type partly lines up with the shape** (most Modular and Yeo-SBM
+  runs on an H200, almost all ER, WS and BA runs on an L40S; §12.4).
 
 ---
 
@@ -613,13 +695,12 @@ continued across two jobs, and the start of the Qwen3-8B study.
 
 1. ~~Finish the 285 Qwen3-8B runs (§8).~~ Done on Dec 3 at 08:47: all 285 completed and
    scientifically valid (core on the L40S; 112-agent and robustness blocks on two L40S chains and
-   H200 jobs; the A100 jobs were cancelled after waiting more than 11 hours). Results for the two
-   big blocks: to be written from the full report.
+   H200 jobs; the A100 jobs were cancelled after waiting more than 11 hours). Results: §12.1–12.3.
 2. ~~Back up the results to Google Drive.~~ Done on Dec 3, 10:34: all 285 runs on the Drive
    (`gdrive:neuromesh/explorer/`), checked file by file (0 differences).
-3. Optional check that the GPU type does not matter (§12.1): a few H200 runs again on the L40S.
-4. Tables, confidence intervals and figures for the report (`neuromesh report`, on a computer
-   with pandas).
+3. Check that the GPU type does not matter (§12.4): three H200 runs again on the L40S (Dec 3).
+4. ~~Tables, confidence intervals and figures for the report.~~ Done: `results/report-study/`
+   (`neuromesh report` on all 285 runs), including what each damaged graph still allows.
 5. If time allows: the same runs with Qwen3-4B, and DeepSeek-R1-Distill-8B (slower, because it
    writes out its reasoning before answering; probably A100 only).
 

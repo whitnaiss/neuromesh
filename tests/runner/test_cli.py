@@ -182,7 +182,15 @@ def test_report_secondary_scores_robustness_tables_and_regression(tmp_path):
     assert "| intact |" in report and "| random 20 % |" in report and "| targeted 20 % |" in report
     # run time only per GPU type (the mock records none), never averaged per condition
     assert "## Compute (run time per GPU type)" in report
-    assert "| none (mock or CPU) | 14 | random 20 % | 4 |" in report  # ER + WS, seeds 0-1
+    assert "| none (mock or CPU) | 14 | random 20 % | 4 | 2 / 2 |" in report  # ER + WS, seeds 0-1
+    assert "runs per topology (ER / WS)" in report
+    # what each aggregation graph allows: the agents can never do better than that
+    agg = metrics[metrics["task"] == "aggregation"]
+    assert agg["values_complete_ceiling"].notna().all()
+    assert (agg["values_complete"] <= agg["values_complete_ceiling"] + 1e-9).all()
+    assert metrics.loc[metrics["task"] != "aggregation", "values_complete_ceiling"].isna().all()
+    assert "Readouts that could collect all 7 values in time" in report
+    assert "(`hops_to_all_values`)" in report
     assert "gpu" in metrics and metrics["gpu"].isna().all()
     summary = pd.read_csv(out / "summary.csv")
     assert "wall_clock_s" not in set(summary["metric"])

@@ -1,0 +1,16 @@
+# GPU check (Dec 3): the three BA runs with 10 % targeted removal from robustness_s012.yaml.
+# All three ran on an H200 in the study; this runs them again on an L40S, into a separate results
+# folder (the study results are not touched), to see whether the GPU type changes the scores.
+# Same settings and experiment ids as the study runs.
+#   cd hpc && RESUBMIT=1 MAX_JOBS=8 MODEL=qwen8 BATCH_SIZE=16 \
+#     CONFIG=../configs/gpu_check_ba_targeted10.yaml SHARD=1/2 RESULTS_DIR=../results/gpu-check \
+#     ./submit_chain.sh -t 01:00:00 --exclude=d4046 -J nm-gpucheck-1      (and SHARD=2/2)
+name: gpu_check_ba_targeted10
+rounds: 10
+mean_degree: 4
+history_rounds: 3
+llm: {backend: hf_local, model: qwen8}
+experiments:
+  - {topology: ba, n: 112, task: aggregation, seed: 0, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 1, removal: {mode: targeted, fraction: 0.1}}
+  - {topology: ba, n: 112, task: aggregation, seed: 2, removal: {mode: targeted, fraction: 0.1}}

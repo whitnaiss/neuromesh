@@ -167,12 +167,21 @@ row per finished run: scores, tokens, validity, baseline, model, prompt version)
 readout, fidelity over all agents, unanimity, all 7 values delivered vs. the sum correct),
 `fig_robustness_*` once runs with removed agents exist, and `regression_*.txt` (does topology
 still matter once each run's graph structure, from its `graph.json`, is controlled for?).
-`report.md` lists validity, run time per GPU type, and every score as a table (N down,
-topologies across, mean ± sd over seeds). The scores do not depend on GPU speed (a fixed
-number of rounds, greedy decoding, no time limit inside a run), so runs on L40S and H200 are
-pooled. Seconds are only compared within one GPU type, and costs across conditions are
-compared in tokens. Each run's GPU is in `metrics.csv` (`gpu`). Different models, prompt
-versions and evidence types (mock, local, Explorer, legacy) are never pooled.
+`report.md` lists validity, run time per GPU type (with the number of runs of each topology
+every GPU type ran), and every score as a table (N down, topologies across, mean ± sd over
+seeds). The scores do not depend on GPU speed (a fixed number of rounds, greedy decoding, no
+time limit inside a run), so runs on L40S and H200 are pooled. Seconds are only compared within
+one GPU type, and costs across conditions are compared in tokens. Each run's GPU is in
+`metrics.csv` (`gpu`). Different models, prompt versions and evidence types (mock, local,
+Explorer, legacy) are never pooled.
+
+For aggregation runs `metrics.csv` also records what the run's own graph allows, whatever the
+agents do: `values_complete_ceiling` (share of readout agents that could collect all 7 values
+within the rounds; a value moves one link per round and round 1 has an empty inbox, so at most
+`rounds - 1` links; `values_complete` can never be higher) and `hops_to_all_values` (links a
+readout agent needs to reach all 7 values, mean over those that can). `report.md` shows both
+for the runs with removed agents, next to the scores: a low score under a low limit means the
+graph fell apart; a low score under a high limit means the values got lost on the way.
 
 ### 2.6 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
 
@@ -295,10 +304,12 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | Dec 3, 07:20 | **Job 12355742** (H200 chain, robustness list) started on d4055, next to 12363545 | robustness 27/60 at 07:27; four GPUs on the last 33 runs |
 | Dec 3, 07:38–08:47 | Last L40S jobs: **12364294**, **12364295**, then **12364801 → 12364839** (shard 2) and **12364802** (shard 1). The chains stopped by themselves: 12364802 finished the last 2 runs and ended with "nothing left to run"; 12364839 found only runs that other jobs were writing and ended with "no progress in this job" | — |
 | Dec 3, 08:41, 08:44 | H200 jobs **12363545** and **12355742** ended early (code 3: the last open runs were being written by the L40S jobs) and each submitted a follow-up (**12364855**, **12364944**), because runs were still unfinished at that moment | 11 runs each |
-| Dec 3, 08:47 | **Study complete: 285/285 runs**, all completed and scientifically valid. 112-agent and robustness blocks (105 runs): valid replies per run mean 0.998, lowest 0.990; 3 messages dropped in 2 runs (`messages_dropped` in `summary.json`). GPU per block: 112 agents 36 L40S + 9 H200, robustness 19 L40S + 41 H200. **The GPU type partly lines up with topology**, because the L40S chains go topology by topology (ER first) and had done most ER, WS and BA runs before the H200 jobs started: 112 agents, H200 runs ER 0, WS 0, BA 0, Modular 3, Yeo-SBM 6 of 9; robustness ER 4, WS 5, BA 10, Modular 11, Yeo-SBM 11 of 12 (see `EXPLANATION.md` §12.1) | — |
+| Dec 3, 08:47 | **Study complete: 285/285 runs**, all completed and scientifically valid. 112-agent and robustness blocks (105 runs): valid replies per run mean 0.998, lowest 0.990; 3 messages dropped in 2 runs (`messages_dropped` in `summary.json`). GPU per block: 112 agents 36 L40S + 9 H200, robustness 19 L40S + 41 H200. **The GPU type partly lines up with topology**, because the L40S chains go topology by topology (ER first) and had done most ER, WS and BA runs before the H200 jobs started: 112 agents, H200 runs ER 0, WS 0, BA 0, Modular 3, Yeo-SBM 6 of 9; robustness ER 4, WS 5, BA 10, Modular 11, Yeo-SBM 11 of 12 (see `EXPLANATION.md` §12.4) | — |
 | Dec 3, 09:00 | The two H200 follow-ups **12364855** and **12364944** cancelled by Claude while they were still pending: no runs were left, and each would have loaded the model on an H200 (about 5 min) only to skip every run | never started |
 | Dec 3, 09:00 | **Job 12365083** backup of the finished study (CPU, `-t 02:00:00`); no job writes into `results/` any more, so no file changes during the copy | started 09:01 |
 | Dec 3, 10:34 | Job 12365083 COMPLETED after 1 h 33 min | `rclone check`: **0 differences, 2361 matching results files** on the Drive; Google's per-minute request limit stopped the first attempt, and the second attempt succeeded. The Slurm queue is empty |
+| Dec 3, 11:45 | GPU check (your approval): **12367735** (`nm-gpucheck-1`, seeds 0 and 2) and **12367736** (`nm-gpucheck-2`, seed 1), `sharing`, L40S, `-t 01:00:00`, `RESUBMIT=1`, `BATCH_SIZE=16`: the three BA runs with 10 % targeted removal, which all ran on an H200, again on an L40S. `configs/gpu_check_ba_targeted10.yaml` (same settings and experiment ids as the study) was copied into the new folder `results/gpu-check/` on Explorer, which also receives the runs (`RESULTS_DIR`), so the study results and the checkout are not touched. A dry run on the login node listed the runs; a second one was killed by the login node (code 137), which the job itself did not need | both started 11:46 on d4042 |
+| Dec 3, 11:50 | Results copied to the PC (`rsync`; the first try was cut off by the login node after 137 MB and resumed); `neuromesh report` on all 285 runs → `results/report-study/`, now with the runs per GPU type and topology and, for aggregation, what each run's graph still allows (results in `EXPLANATION.md` §12.2–12.4) | — |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`

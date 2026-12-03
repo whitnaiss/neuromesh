@@ -49,7 +49,13 @@ PROCESS_PANELS = [
     ("consensus", "consensus_reached", "Unanimous at the end (share of runs)")]
 AGGREGATION_PANELS = [("aggregation", "values_complete", "All 7 values at the readout"),
                       ("aggregation", "sum_accuracy", "Readout sum correct")]
-LABEL = {(t, m): label for t, m, label in HEADLINE + PROCESS_PANELS + AGGREGATION_PANELS}
+#: What the graph itself allows in an aggregation run (aggregation_reach): tables only.
+REACH_PANELS = [("aggregation", "values_complete_ceiling",
+                 "Readouts that could collect all 7 values in time (limit set by the graph)"),
+                ("aggregation", "hops_to_all_values",
+                 "Hops a readout needs to reach all 7 values (readouts that can)")]
+LABEL = {(t, m): label for t, m, label
+         in HEADLINE + PROCESS_PANELS + AGGREGATION_PANELS + REACH_PANELS}
 ROBUSTNESS_METRICS = {"fact_propagation": ["readout_fidelity", "network_fidelity"],
                       "consensus": ["agreement_ratio"],
                       "aggregation": ["exact_accuracy", "values_complete"]}
@@ -105,6 +111,9 @@ def load_run(exp_dir: Path) -> dict:
     spec = config["spec"]
     meta.update(graph_structure(exp_dir, spec))
     instance = TaskInstance.model_validate(read_json(exp_dir / "instance.json"))
+    if spec.get("task") == "aggregation":
+        meta.update(aggregation_reach(read_json(exp_dir / "graph.json"), instance,
+                                      int(spec["rounds"])))
     records, _ = read_jsonl(exp_dir / "calls.jsonl")
     calls = [CallResult.from_record(r) for r in records]
     removal = (RemovalSpec(mode=spec["removal_mode"], fraction=spec["removal_fraction"])
@@ -137,6 +146,43 @@ def graph_structure(exp_dir: Path, spec: dict) -> dict:
     except Exception:  # noqa: BLE001 - one unreadable graph must not stop a report
         return {}
     return {k: found.get(k) for k in COVARIATES}
+
+
+def aggregation_reach(graph_data: dict | None, instance, rounds: int) -> dict:
+    """What an aggregation run's own graph allows, whatever the agents do.
+
+    Information travels at most ``rounds - 1`` hops (round 1 has an empty inbox). For each
+    readout agent, a value is within reach if an agent holding it at the start is at most that
+    many hops away. ``values_complete_ceiling``: share of readout agents with every value within
+    reach (``values_complete`` cannot be higher). ``hops_to_all_values``: hops to the farthest
+    of the nearest holders, mean over the readout agents with every value within reach (how far
+    the agents had to relay). {} if the graph cannot be read.
+    """
+    import networkx as nx
+
+    try:
+        graph = nx.Graph()
+        graph.add_nodes_from(v["id"] for v in graph_data["nodes"])
+        graph.add_edges_from(tuple(e) for e in graph_data["edges"])
+        holders: dict[str, set[int]] = {}
+        for node, state in instance.initial_state.items():
+            for name in (state or {}).get("values") or {}:
+                holders.setdefault(str(name), set()).add(int(node))
+        wanted = list(instance.ground_truth.get("networks_present") or holders)
+        complete, hops = [], []
+        for readout in instance.readout_nodes:
+            if readout not in graph:
+                continue
+            dist = nx.single_source_shortest_path_length(graph, readout, cutoff=rounds - 1)
+            nearest = [min((dist[h] for h in holders.get(name, ()) if h in dist), default=None)
+                       for name in wanted]
+            complete.append(None not in nearest)
+            if None not in nearest:
+                hops.append(max(nearest))
+    except Exception:  # noqa: BLE001 - one unreadable graph must not stop a report
+        return {}
+    return {"values_complete_ceiling": sum(complete) / len(complete) if complete else None,
+            "hops_to_all_values": sum(hops) / len(hops) if hops else None}
 
 
 def _md_table(head: list[str], rows: list[list[str]]) -> list[str]:
@@ -185,22 +231,31 @@ def results_tables(valid_runs, title: str) -> list[str]:
 
 
 def compute_table(metrics) -> list[str]:
-    """report.md section: run time per GPU type, N and removal level (minutes, GPU-hours)."""
+    """report.md section: run time per GPU type, N and removal level (minutes, GPU-hours), and
+    how many runs of each topology every GPU type ran."""
+    from neuromesh.evaluation.plots import TOPOLOGY_LABEL, TOPOLOGY_ORDER
+
     m = metrics.assign(gpu=metrics["gpu"].fillna("none (mock or CPU)"),
                        graph=["intact" if mode == "none" else f"{mode} {100 * frac:g} %"
                               for mode, frac in zip(metrics["removal_mode"],
                                                     metrics["removal_fraction"], strict=True)])
-    rows = [[gpu, str(int(n)), graph, str(len(g)), f"{g['wall_clock_s'].mean() / 60:.1f}",
-             f"{g['wall_clock_s'].sum() / 3600:.1f}"]
+    present = set(m["topology"])
+    topos = [t for t in TOPOLOGY_ORDER if t in present] + sorted(present - set(TOPOLOGY_ORDER))
+    rows = [[gpu, str(int(n)), graph, str(len(g)),
+             " / ".join(str(int((g["topology"] == t).sum())) for t in topos),
+             f"{g['wall_clock_s'].mean() / 60:.1f}", f"{g['wall_clock_s'].sum() / 3600:.1f}"]
             for (gpu, n, graph), g in m.groupby(["gpu", "n", "graph"], sort=True)]
+    per_topology = "runs per topology (" + " / ".join(TOPOLOGY_LABEL.get(t, t) for t in topos) + ")"
     hours = m.groupby("gpu")["wall_clock_s"].sum() / 3600
     total = ", ".join(f"{gpu} {h:.1f}" for gpu, h in hours.items())
     return ["## Compute (run time per GPU type)", "",
-            *_md_table(["GPU", "N", "graph", "runs", "minutes per run", "GPU-hours"], rows), "",
+            *_md_table(["GPU", "N", "graph", "runs", per_topology, "minutes per run",
+                        "GPU-hours"], rows), "",
             f"GPU-hours of model time: {total}. The scores do not depend on speed (a fixed "
             "number of rounds, greedy decoding, no time limit inside a run), so runs on "
             "different GPU types are pooled; seconds are only comparable within one GPU type, "
-            "so costs across conditions are compared in tokens.", ""]
+            "so costs across conditions are compared in tokens. The runs per topology show "
+            "whether one GPU type ran more of some topologies than of others in a block.", ""]
 
 
 def robustness_tables(both, task: str, n: int, title: str) -> list[str]:
@@ -208,7 +263,8 @@ def robustness_tables(both, task: str, n: int, title: str) -> list[str]:
     from neuromesh.evaluation.plots import TOPOLOGY_LABEL, TOPOLOGY_ORDER
     from neuromesh.evaluation.stats import summarize
 
-    metrics = ROBUSTNESS_METRICS.get(task, [])
+    metrics = ROBUSTNESS_METRICS.get(task, []) + [m for t, m, _ in REACH_PANELS
+                                                  if t == task and m in both]
     summary = summarize(both, metrics, by=("topology", "removal_mode", "removal_fraction"))
     topos = [t for t in TOPOLOGY_ORDER if t in set(both["topology"])]
     conditions = sorted({(m, f) for m, f in zip(both["removal_mode"], both["removal_fraction"],
