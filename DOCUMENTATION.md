@@ -355,6 +355,7 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | Dec 3, 12:25 | **Job 12368402** backup (CPU, `-t 02:00:00`): adds the GPU check runs and the updated docs to the Drive | started 12:26 |
 | Dec 3, 12:40 | Job 12368402 ended FAILED after 14 min: its final check could not list one run's folder on the Drive (Google's per-minute request limit) and counted that run's 8 files as missing; the 10:34 backup had checked the same run. **Job 12368996** runs the backup once more | — |
 | Dec 3, 13:20 | **Interactive dashboard** (your request): `neuromesh dashboard` (new, `src/neuromesh/viz/`) built `docs/dashboard/index.html` from the 285 runs and the GPU check: 3.3 MB, Plotly from its CDN, light and dark themes, every chart with a table view. New branch `feat/neuromesh-pipeline-and-dashboard` (the pipeline branch plus the dashboard) and a new pull request that replaces #9 | — |
+| Dec 3, 13:26 | Job 12368996 backup: `rclone check` **0 differences, 2388 matching results files** (the 285 study runs and the 3 GPU check runs). The job shows FAILED only because its last step, listing what is on the Drive, got a one-off authentication error (401); a one-minute test job (**12369776**, `rclone lsd`) then listed the Drive without problems, so the login works | the queue is empty |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`
