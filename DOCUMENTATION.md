@@ -188,40 +188,41 @@ To compare two copies of the same experiments (for example run on two GPU types)
 experiment, whether graph, task and identity are the same, both sets of scores, and how many
 agent replies are identical (read-only, standard library only).
 
-### 2.6 `neuromesh dashboard` — the interactive dashboard (on a computer with Plotly)
+### 2.6 `neuromesh dashboard` — the study page (one HTML file)
 
 ```bash
-pip install -e ".[viz]"        # once: adds Plotly
 neuromesh dashboard results/explorer-study --check results/gpu-check --out docs/dashboard/index.html
 ```
 
 It reads the same experiment folders as `neuromesh report` (read-only and with the same loader,
-so the numbers agree) and writes one HTML file to open in a browser. It loads Plotly from its
-CDN; `--plotly-js inline` embeds it instead (about 4.6 MB more) for offline use. The tabs:
+so the numbers agree) and writes one self-contained HTML file of about 0.6 MB. The charts are SVG
+drawn by the page's own script, so it needs no plotting library and works offline; only the
+Literata font comes from Google Fonts, with fallbacks. The chapters:
 
-* **Overview**: the study in numbers and the answer for each game, with the test behind it
-  (the topology terms of the report's regression at p < 0.05; for the removal runs a one-way
-  ANOVA across topologies in each condition).
-* **Topologies**: how each shape is built (an animation of the real seed-0 graph at 56 agents),
-  its structure against N, and how many links each agent has.
-* **Replays**: one real run of each game on each shape, replayed from its logs round by round:
-  every agent's state scored with the game's own scorer, the links that carried a message in
-  that round, and the run's score.
-* **Results**: six scores against N, and the score after every round for a chosen group size.
-* **Robustness**: what still arrives after removing agents, what each damaged graph allows
-  against what arrived, the share that got through against the links needed, and replays of
-  damaged runs (removed agents shown where they were).
-* **Statistics**: each topology against ER, with and without each run's graph structure in the
-  model (the report's regression, as a chart).
-* **Costs & GPUs**: tokens, the longest prompt, valid replies per run, minutes per GPU type,
-  which GPU type ran which shape, and the GPU check (`--check`: reruns compared with the study,
-  as `scripts/compare_runs.py`).
-* **All runs**: every run in a sortable, filterable table with a CSV download.
+* **Opening**: the question, the answer and the key numbers, with a real 7-agent run of each game
+  played back round by round from its log. Messages travel along the links, every agent is
+  coloured by what it knows, and the panel shows what the readout agent actually wrote and how the
+  score is worked out.
+* **How it works**: the roles, a round, the three games and how each is scored, with worked
+  examples from that run.
+* **Five shapes**: the real 56-agent graphs built link by link, with their structure, how many
+  links each agent has, and how the structure changes with N.
+* **The study**: every run as one square, coloured by headline score, GPU type or valid replies,
+  and what the study cost.
+* **Results**, one chapter per game: the scores against N, the score after every round, a real
+  56-agent run of each shape replayed, and the statistics in words.
+* **Breaking the network**: any shape with any damage, drawn as the damaged 112-agent graph on
+  the intact layout. Then what the graph allows against what arrived, and the share that got
+  through against the links needed.
+* **Is it the shape?**: the regression as a forest plot.
+* **Checks**: the GPU check (`--check`), which GPU ran which shape, valid replies, the longest
+  prompt, and the caveats.
+* **All runs**: a searchable, sortable table with a CSV download.
 
-Light and dark themes use a validated colour-blind-safe palette (the five topologies always
-have the same colours). A topology filter at the top applies to every chart, and every chart
-has a table view. Only one model and prompt version is shown (the one with the most runs); the
-footer says how many runs were left out.
+Light and dark themes, a validated colour-blind-safe palette for the five shapes, and the numbers
+under every chart. Only one model and prompt version is shown (the one with the most runs).
+The builder checks itself: the opening example recomputes every round's score from the agents'
+states and stops if it differs from the score the run logged.
 
 ### 2.7 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
 
@@ -356,6 +357,7 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | Dec 3, 12:40 | Job 12368402 ended FAILED after 14 min: its final check could not list one run's folder on the Drive (Google's per-minute request limit) and counted that run's 8 files as missing; the 10:34 backup had checked the same run. **Job 12368996** runs the backup once more | — |
 | Dec 3, 13:20 | **Interactive dashboard** (your request): `neuromesh dashboard` (new, `src/neuromesh/viz/`) built `docs/dashboard/index.html` from the 285 runs and the GPU check: 3.3 MB, Plotly from its CDN, light and dark themes, every chart with a table view. New branch `feat/neuromesh-pipeline-and-dashboard` (the pipeline branch plus the dashboard) and a new pull request that replaces #9 | — |
 | Dec 3, 13:26 | Job 12368996 backup: `rclone check` **0 differences, 2388 matching results files** (the 285 study runs and the 3 GPU check runs). The job shows FAILED only because its last step, listing what is on the Drive, got a one-off authentication error (401); a one-minute test job (**12369776**, `rclone lsd`) then listed the Drive without problems, so the login works | the queue is empty |
+| Dec 3, 14:30 | **The study page rebuilt** (your request): one explainer instead of a chart dashboard, with no Plotly. The charts are SVG drawn by the page itself (`src/neuromesh/viz/story.py` builds the data, `assets/story.*` the page). It opens with a real 7-agent run of each game played round by round, then the shapes, every run, the results, the robustness runs, the statistics and the checks; `docs/dashboard/index.html` rebuilt from the 285 runs and the GPU check. All numbers checked again against the runs' own `summary.json` files | — |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`

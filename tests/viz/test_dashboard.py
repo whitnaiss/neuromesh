@@ -1,4 +1,4 @@
-"""The interactive dashboard: built from a small mock study (no GPU, no network)."""
+"""The study page (neuromesh dashboard): built from a small mock study, no GPU, no network."""
 import json
 import re
 from pathlib import Path
@@ -6,12 +6,12 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
-pytest.importorskip("plotly")
+from neuromesh.runner.cli import main
+from neuromesh.viz.data import compare_calls
+from neuromesh.viz.network import build_steps, layout, node_value, read_instance
 
-from neuromesh.runner.cli import main  # noqa: E402
-from neuromesh.viz import theme as th  # noqa: E402
-from neuromesh.viz.data import compare_calls, read_graph  # noqa: E402
-from neuromesh.viz.replay import build_steps, layout, replay_figure  # noqa: E402
+CHAPTERS = ("how", "shapes", "study", "fact", "consensus", "aggregation", "breaking", "why",
+            "checks", "runs")
 
 
 @pytest.fixture(scope="module")
@@ -31,60 +31,85 @@ def study(tmp_path_factory) -> Path:
     return results
 
 
-def _figs(html: str) -> dict:
-    blob = re.search(r'<script id="nm-figs" type="application/json">(.*?)</script>', html, re.S)
-    return json.loads(blob.group(1).replace("<\\/", "</"))
-
-
-def test_dashboard_page_has_every_section_and_themed_figures(study, tmp_path):
-    out = tmp_path / "dash" / "index.html"
+@pytest.fixture(scope="module")
+def page(study, tmp_path_factory) -> tuple[str, dict]:
+    out = tmp_path_factory.mktemp("page") / "index.html"
     assert main(["dashboard", str(study), "--out", str(out)]) == 0
     html = out.read_text(encoding="utf-8")
-    for tab in ("overview", "topologies", "replays", "results", "robustness", "statistics",
-                "costs", "runs"):
-        assert f'id="tab-{tab}"' in html, tab
-    figs = _figs(html)
-    for fid in ("build-er", "build-ws", "build-modular", "structure", "degrees", "scaling",
-                "rounds", "removal", "ceiling", "costs", "validity",
-                "replay-fact_propagation-er", "replay-consensus-ws",
-                "replay-aggregation-modular"):
-        assert fid in figs, fid
-    blob = json.dumps(figs)
-    # every theme colour is a token the page resolves for light or dark
-    for light in th.LIGHT["series"][:5] + [th.LIGHT["surface"], th.LIGHT["grid"]]:
-        assert light not in blob, light
-    assert "$s0" in blob and "$surface" in blob and "$seq" in blob
-    # the replays and builds are animations; the score panel keeps its axis while playing
-    replay = figs["replay-aggregation-er"]
-    assert len(replay["frames"]) == 4  # start + 3 rounds
-    assert replay["layout"]["xaxis2"]["autorange"] is False
-    steps = replay["layout"]["sliders"][0]["steps"]
-    assert steps[-1]["args"][1]["frame"]["redraw"] is False
-    build = figs["build-ws"]
-    assert build["layout"]["sliders"][0]["active"] == len(build["frames"]) - 1
-    # data text goes in as JSON, never as markup; no stray script end in the data block
-    assert "</script" not in re.search(r'id="nm-runs"[^>]*>(.*?)</script>', html, re.S).group(1)
-    runs = json.loads(re.search(r'id="nm-runs"[^>]*>(.*?)</script>', html, re.S).group(1))
-    assert len(runs) == 24 and {r["task"] for r in runs} == {"Fact propagation", "Consensus",
-                                                            "Aggregation"}
-    # element ids never clash with the tab anchors (#costs is a tab and a figure)
-    assert 'id="costs"' not in html and 'id="fig-costs"' in html
+    blob = re.search(r'<script id="nm-data" type="application/json">(.*?)</script>', html, re.S)
+    return html, json.loads(blob.group(1).replace("<\\/", "</"))
+
+
+def test_page_has_every_chapter_and_needs_no_plotting_library(page):
+    html, data = page
+    for chapter in CHAPTERS:
+        assert f'id="{chapter}"' in html, chapter
+    assert "plotly" not in html.lower()
+    assert "{{" not in html  # every placeholder filled
+    for key in ("meta", "example", "shapes", "structure", "degrees", "results", "rounds",
+                "replays", "robust", "stats", "costs", "gpu", "validity", "runs"):
+        assert key in data, key
+    assert data["meta"]["runs"] == 24 and len(data["runs"]) == 24
+    assert data["meta"]["valid"] == 24 and data["meta"]["sizes"] == [7, 14]
+
+
+def test_the_opening_example_is_a_real_run_round_by_round(page):
+    _, data = page
+    ex = data["example"]
+    assert ex["n"] == 7 and ex["topology"] == "er" and len(ex["nodes"]) == 7
+    assert set(ex["games"]) == {"fact_propagation", "consensus", "aggregation"}
+    for game in ex["games"].values():
+        rounds = game["rounds"]
+        assert [r["r"] for r in rounds] == [0, 1, 2, 3]
+        assert rounds[0]["msgs"] == [] and all(r["msgs"] for r in rounds[1:])
+        assert all(0 <= r["score"] <= 1 and len(r["val"]) == 7 for r in rounds)
+    # every edge of the drawing is an edge of the run's graph, every message travels one
+    edges = {tuple(e) for e in ex["edges"]}
+    for game in ex["games"].values():
+        for r in game["rounds"]:
+            assert all(tuple(sorted(m)) in edges for m in r["msgs"])
+
+
+def test_shapes_builds_and_replays_use_the_real_graphs(page):
+    _, data = page
+    n = data["meta"]["demoN"]
+    for t, block in data["shapes"].items():
+        assert len(block["nodes"]) == n
+        last = block["steps"][-1]
+        assert {tuple(sorted(e)) for e in last["p"] + last["h"]} == \
+            {tuple(e) for e in block["edges"]}, t
+        for task in ("fact_propagation", "consensus", "aggregation"):
+            rep = data["replays"][task][t]
+            assert len(rep["val"]) == len(rep["score"]) == 4
+            assert all(len(row) == n for row in rep["val"])
+            assert all(0 <= i < len(block["edges"]) for used in rep["used"] for i in used)
+
+
+def test_robustness_cells_and_damaged_replays(page):
+    _, data = page
+    rob = data["robust"]
+    assert rob["conds"] == ["intact", "random-20", "targeted-20"]
+    for t, block in rob["shapes"].items():
+        total = len(block["nodes"])
+        for key, cell in block["cells"].items():
+            rep = cell["replay"]
+            assert set(rep["alive"]) <= set(range(total)), (t, key)
+            assert all(a in rep["alive"] and b in rep["alive"] for a, b in rep["edges"])
+            assert cell["got"] <= cell["limit"] + 1e-9  # no run beats what its graph allows
+            if key == "intact":
+                assert len(rep["alive"]) == total
+
+
+def test_data_block_is_strict_json_and_cannot_close_its_script(page):
+    html, _ = page
+    raw = re.search(r'<script id="nm-data" type="application/json">(.*?)</script>', html,
+                    re.S).group(1)
+    assert "</" not in raw and "NaN" not in raw and "Infinity" not in raw
 
 
 def test_dashboard_without_runs_is_a_usage_error(tmp_path):
     (tmp_path / "empty").mkdir()
     assert main(["dashboard", str(tmp_path / "empty"), "--out", str(tmp_path / "x.html")]) == 2
-
-
-def test_tokenize_replaces_colours_and_scales():
-    spec = {"marker": {"color": th.series(1), "colorscale": th.SEQ_SCALE,
-                       "line": {"color": "#FFFFFF"}}, "text": "#1 agent"}
-    out = th.tokenize(spec)
-    assert out["marker"]["color"] == "$s1" and out["marker"]["colorscale"] == "$seq"
-    assert out["marker"]["line"]["color"] == "$surface" and out["text"] == "#1 agent"
-    pal = th.palettes()
-    assert set(pal) == {"light", "dark"} and pal["dark"]["s0"] == th.DARK["series"][0]
-    assert pal["dark"]["seq"][0][1] == th.SEQ[-1]  # dark: zero recedes into the dark surface
 
 
 def test_build_steps_end_on_the_real_graph():
@@ -118,16 +143,15 @@ def test_layouts_fit_the_frame_and_keep_groups_together():
     inside = max(dist(pos[c * 5 + i], centre[c]) for c in range(3) for i in range(5))
     between = min(dist(centre[a], centre[b]) for a in range(3) for b in range(3) if a < b)
     assert inside < between / 2
-    ring = layout(nx.cycle_graph(8), "ws")
-    assert ring[0] == (1.0, 0.0)
+    assert layout(nx.cycle_graph(8), "ws")[0] == (1.0, 0.0)
 
 
-def test_replay_and_compare_calls_read_the_logs(study):
+def test_node_values_and_compare_calls_read_the_logs(study):
     run = next(p for p in (study / "mock").iterdir()
                if p.name.startswith("mock_aggregation_er_n014") and "_rm-" not in p.name)
-    fig = replay_figure(run, "er", "aggregation")
-    assert len(fig.frames) == 4 and fig.frames[0].name == "0"
-    colours = list(fig.frames[0].data[1].marker.color)
-    assert colours == [1.0] * read_graph(run).number_of_nodes()  # round 0: own value only
+    inst = read_instance(run)
+    own = {int(k): v for k, v in inst.initial_state.items()}
+    assert all(node_value("aggregation", inst, s) == 1 for s in own.values())
+    assert node_value("consensus", inst, {"vote": "maybe"}) == -1
     same = compare_calls(run, run)
     assert [r["round"] for r in same] == [1, 2, 3] and all(r["identical"] == 1 for r in same)

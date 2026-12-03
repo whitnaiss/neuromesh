@@ -1,5 +1,5 @@
-"""Interactive study dashboard (``neuromesh dashboard``): Plotly charts, topology builds and
-run replays in one HTML page. Needs the ``viz`` extra (``pip install -e ".[viz]"``)."""
+"""The study page (``neuromesh dashboard``): one self-contained HTML file that explains the
+experiment with a real run and shows every result, drawn with SVG by the page itself."""
 
 from __future__ import annotations
 

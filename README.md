@@ -37,14 +37,15 @@ neuromesh run-one --model mock --task consensus --topology ws --n 14 --seed 0   
 neuromesh run configs/mock_matrix.yaml                                         # all 75 conditions, mock
 neuromesh status results/                                                      # what is done, valid?
 neuromesh report results/ --out results/report                                 # tables and figures
-neuromesh dashboard results/ --out docs/dashboard/index.html                   # interactive dashboard (pip install -e ".[viz]")
+neuromesh dashboard results/ --out docs/dashboard/index.html                   # the study page: one interactive HTML file
 # on Explorer (from hpc/):
 MODEL=qwen8 TASK=consensus TOPOLOGY=er N_AGENTS=7 ROUNDS=10 SEED=0 sbatch run.sbatch
 ```
 
-**Study dashboard** (Qwen3-8B, 285 runs): [docs/dashboard/index.html](docs/dashboard/index.html),
-one interactive page with the results, the five topologies being built and real runs replayed
-round by round. Download it and open it in a browser.
+**Study page** (Qwen3-8B, 285 runs): [docs/dashboard/index.html](docs/dashboard/index.html), one
+interactive page that explains the experiment with a real run played round by round, then shows the
+five network shapes, every run and every result. Download it and open it in a browser; it works
+offline.
 
 Engine and protocol: [docs/track_b.md](docs/track_b.md). Runner, storage, statuses and resume:
 [docs/track_d.md](docs/track_d.md).

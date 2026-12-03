@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>NeuroMesh study results</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>{{CSS}}</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+<a class="brand" href="#top"><svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="currentColor" stroke-width="1.4" fill="none"><path d="M5 7L12 4L19 8L17 16L9 19L4 14Z"/><path d="M5 7L17 16M12 4L9 19M19 8L4 14"/></g><g fill="currentColor"><circle cx="5" cy="7" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="19" cy="8" r="2"/><circle cx="17" cy="16" r="2"/><circle cx="9" cy="19" r="2"/><circle cx="4" cy="14" r="2"/></g></svg><span>NeuroMesh</span></a>
+<nav aria-label="Chapters">
+<a href="#how">How it works</a><a href="#shapes">Shapes</a><a href="#study">The study</a><a href="#fact">Results</a><a href="#breaking">Breaking it</a><a href="#why">Is it the shape?</a><a href="#checks">Checks</a><a href="#runs">All runs</a>
+</nav></div></header>
+
+<main id="top">
+<section class="band hero" style="border-top:0"><div class="wrap">
+<div class="hero-head">
+<div>
+<h1>Does the shape of a network change what AI agents can do together?</h1>
+<p class="lede">We wired groups of <span data-k="sizesText"></span> copies of the same language model into five network shapes and let each agent talk only to its neighbours. <b>The shape mattered twice:</b> information crossed brain-like groups more slowly, and a network built around hubs fell apart when its hubs were removed. Agreeing on a vote and collecting the numbers did not clearly depend on the shape, and in every shape the sums were mostly wrong.</p>
+</div>
+<div class="figs">
+<div><b data-k="runs"></b><span>runs, every one finished and valid</span></div>
+<div><b>5</b><span>network shapes</span></div>
+<div><b>3</b><span>games: pass on, agree, add up</span></div>
+<div><b data-k="sizesRange"></b><span>agents per group</span></div>
+<div><b data-k="validPct"></b><span>of all agent replies valid</span></div>
+<div><b data-k="model"></b><span>on every agent, 10 rounds</span></div>
+</div>
+</div>
+
+<div class="plate" id="toy">
+<div class="plate-fig">
+<div class="bar"><span class="lab">One real run, 7 agents:</span>
+<div class="seg" role="group" aria-label="Game" id="toy-game"></div></div>
+<div class="fig" id="toy-fig" aria-label="The 7-agent network"></div>
+<div class="legend" id="toy-legend" style="padding:0 16px 10px"></div>
+<div class="ctrl"><button class="btn" id="toy-prev" aria-label="Previous round">&#9664;</button><button class="btn primary" id="toy-play">&#9654; Play</button><button class="btn" id="toy-next" aria-label="Next round">&#9654;</button><input type="range" id="toy-r" min="0" max="10" value="0" aria-label="Round"><span class="rlab" id="toy-rlab"></span></div>
+</div>
+<div class="plate-side" id="toy-side" aria-live="polite">
+<div class="k"><span class="small" id="toy-round"></span><span class="small" id="toy-msgs"></span></div>
+<p class="what" id="toy-what"></p>
+<div><div class="who" id="toy-who"></div><div class="holds" id="toy-holds"></div></div>
+<blockquote class="say" id="toy-say"></blockquote>
+<div class="formula" id="toy-score"></div>
+<p class="small" id="toy-note"></p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="how"><div class="wrap">
+<h2>How it works: one model, many agents, only neighbours</h2>
+<p class="lede">Every run follows the same four steps. The run above is one of them, played back from its log.</p>
+<div class="steps">
+<div class="step"><div class="pic" id="pic-roles"></div><h3><span>Step 1</span>Every agent is the same model with a role</h3><p>Each agent is <b data-k="model"></b> with one of the 7 Yeo brain networks as its role. <b>Visual</b> agents are the inputs and get the information; <b>Frontoparietal</b> agents are the readouts whose answers we score.</p></div>
+<div class="step"><div class="pic" id="pic-round"></div><h3><span>Step 2</span>They talk only to their neighbours</h3><p>In each of 10 rounds every agent reads what its neighbours sent last round, updates what it knows and sends a short message (at most 80 words) on. Round 1 starts with empty inboxes, so news can travel at most 9 links.</p></div>
+<div class="step"><div class="pic" id="pic-wire"></div><h3><span>Step 3</span>The wiring is the experiment</h3><p>The same agents are wired five ways: random, small-world, hubs, groups, and groups linked like the brain. Each shape has on average 4 links per agent; only the pattern changes.</p></div>
+<div class="step"><div class="pic" id="pic-score"></div><h3><span>Step 4</span>Answers are scored after every round</h3><p>Each reply is JSON with the agent's messages and what it now knows. A run counts only if at least 80 % of its replies, and of its last round's, are valid.</p></div>
+</div>
+
+<h3 style="margin-top:44px">The three games and how each is scored</h3>
+<div class="games" id="games"></div>
+<div class="measures">
+<div class="measure"><b>One agent alone</b>The same model, given all the information in one prompt, answers once. It is the bar each network is compared with.</div>
+<div class="measure"><b>Rounds until half arrive</b>The first round in which the readout agents hold at least half of the 5 codes correctly. Lower is faster.</div>
+<div class="measure"><b>What the graph allows</b>After agents are removed: the share of readout agents that could still be reached by all 7 numbers within 9 links. No run can score above it.</div>
+</div>
+</div></section>
+
+<section class="band alt" id="shapes"><div class="wrap">
+<h2>Five ways to wire the same <span data-k="demoN"></span> agents</h2>
+<p class="lede">Same agents, same roles, about 4 links each. Pick a shape and press Build to watch it being made; the last step is the exact graph the agents used.</p>
+<div class="two">
+<div class="panel"><div class="bar"><div class="seg" role="group" aria-label="Shape" id="shape-pick"></div></div>
+<div class="fig" id="shape-fig" aria-label="Network picture"></div>
+<div class="legend" id="shape-legend" style="padding:0 16px 10px"></div>
+<div class="ctrl"><button class="btn primary" id="shape-build">&#9654; Build</button><input type="range" id="shape-step" min="0" max="10" value="10" aria-label="Build step"><span class="rlab" id="shape-cap" style="min-width:0;flex:2;text-align:left;font-weight:500;white-space:normal"></span></div>
+</div>
+<div><h3 id="shape-name"></h3><p class="sub" id="shape-text" style="margin-top:8px"></p>
+<div class="facts" id="shape-facts"></div>
+<div class="small" id="shape-deg-title"></div><div class="hbars" id="shape-deg"></div></div>
+</div>
+<h3 style="margin-top:44px">How the wiring changes as the group grows</h3>
+<p class="sub">Mean over the three graphs per size. These are properties of the graphs alone, before any agent speaks.</p>
+<div class="legend" data-legend="shapes" style="margin-top:12px"></div>
+<div class="smalls" id="structure"></div>
+</div></section>
+
+<section class="band" id="study"><div class="wrap">
+<h2><span data-k="runs"></span> runs, and every one finished</h2>
+<p class="lede">Every combination of shape, group size and game, each three times with a different random seed. Then the 112-agent groups again with agents removed. Each square is one run; hover or tap it.</p>
+<div class="two grid-left">
+<div class="panel" style="padding:16px 18px"><div class="rowsel" style="margin:0 0 12px"><span class="small">Colour by</span><div class="seg" role="group" aria-label="Colour the runs by" id="matrix-mode"></div></div><div class="legend" id="matrix-legend" style="margin-bottom:10px"></div><div class="scroll"><div class="matrix" id="matrix"></div></div></div>
+<div><div class="facts" id="study-facts" style="margin-top:0"></div>
+<p class="small">Every agent is the same model with greedy decoding: it always picks its most likely next word. Every run has 10 rounds and nothing inside a run has a time limit, so the GPU's speed never changes a score.</p>
+<p class="small">The runs ran on the Explorer cluster on L40S and H200 GPUs, in jobs that saved after every round and continued where the last job stopped. Colour the grid by GPU type to see which runs used which GPU.</p></div>
+</div>
+</div></section>
+
+<section class="band alt" id="fact"><div class="wrap">
+<div class="verdict" id="fact-verdict"></div>
+<h2>Fact propagation: the codes always arrive, brain-like groups take longer</h2>
+<p class="lede" id="fact-lede"></p>
+<div class="two even">
+<div class="panel"><h3>Rounds until the readout agents hold half of the codes</h3><p class="cap">Mean of 3 runs per point, the bar shows ± sd. Lower is faster.</p><div class="legend" data-legend="shapes"></div><div class="fig" id="fact-t50"></div><details data-table="fact-t50"><summary>Show the numbers</summary></details></div>
+<div class="panel"><h3>Codes right at the readout, round by round</h3><p class="cap">Mean of 3 runs, intact graphs. <span class="sizepick" data-for="fact-rounds"></span></p><div class="legend" data-legend="shapes"></div><div class="fig" id="fact-rounds"></div><details data-table="fact-rounds"><summary>Show the numbers</summary></details></div>
+</div>
+<div class="panel" style="margin-top:24px"><div class="bar"><span class="lab">Watch a real run, <span data-k="demoN"></span> agents:</span><div class="seg" role="group" aria-label="Shape" data-replay-pick="fact_propagation"></div></div>
+<div class="two" style="margin:0;gap:0"><div style="display:flex;flex-direction:column;border-right:1px solid var(--rule)"><div class="fig" data-replay="fact_propagation" style="min-height:420px"></div><div class="legend" data-replay-legend="fact_propagation" style="padding:0 16px 10px"></div><div class="ctrl" data-replay-ctrl="fact_propagation"></div></div>
+<div style="padding:18px" data-replay-side="fact_propagation"></div></div></div>
+<p class="stat" id="fact-stat"></p>
+</div></section>
+
+<section class="band" id="consensus"><div class="wrap">
+<div class="verdict no" id="cons-verdict"></div>
+<h2>Consensus: bigger groups agree less, whatever the shape</h2>
+<p class="lede" id="cons-lede"></p>
+<div class="two even">
+<div class="panel"><h3>Share of agents with the majority vote at the end</h3><p class="cap">Mean of 3 runs per point, ± sd.</p><div class="legend" data-legend="shapes"></div><div class="fig" id="cons-agree"></div><details data-table="cons-agree"><summary>Show the numbers</summary></details></div>
+<div class="panel"><h3>Agreement round by round</h3><p class="cap">Mean of 3 runs, intact graphs. <span class="sizepick" data-for="cons-rounds"></span></p><div class="legend" data-legend="shapes"></div><div class="fig" id="cons-rounds"></div><details data-table="cons-rounds"><summary>Show the numbers</summary></details></div>
+</div>
+<div class="panel" style="margin-top:24px"><div class="bar"><span class="lab">Watch a real run, <span data-k="demoN"></span> agents:</span><div class="seg" role="group" aria-label="Shape" data-replay-pick="consensus"></div></div>
+<div class="two" style="margin:0;gap:0"><div style="display:flex;flex-direction:column;border-right:1px solid var(--rule)"><div class="fig" data-replay="consensus" style="min-height:420px"></div><div class="legend" data-replay-legend="consensus" style="padding:0 16px 10px"></div><div class="ctrl" data-replay-ctrl="consensus"></div></div>
+<div style="padding:18px" data-replay-side="consensus"></div></div></div>
+<p class="stat" id="cons-stat"></p>
+</div></section>
+
+<section class="band alt" id="aggregation"><div class="wrap">
+<div class="verdict no" id="agg-verdict"></div>
+<h2>Aggregation: the numbers arrive, the adding up fails</h2>
+<p class="lede" id="agg-lede"></p>
+<div class="card" style="margin-top:22px"><h3 id="agg-eg-title"></h3><p id="agg-eg-text"></p><div class="answer" id="agg-eg"></div></div>
+<div class="two even" style="margin-top:24px">
+<div class="panel"><h3>Readout agents with all 7 values</h3><p class="cap">Mean of 3 runs per point, ± sd.</p><div class="legend" data-legend="shapes"></div><div class="fig" id="agg-complete"></div><details data-table="agg-complete"><summary>Show the numbers</summary></details></div>
+<div class="panel"><h3>Readout agents with the right sum</h3><p class="cap">The grey line is one agent alone with all 7 numbers.</p><div class="legend" data-legend="shapes+single"></div><div class="fig" id="agg-sum"></div><details data-table="agg-sum"><summary>Show the numbers</summary></details></div>
+</div>
+<div class="panel" style="margin-top:24px"><div class="bar"><span class="lab">Watch a real run, <span data-k="demoN"></span> agents:</span><div class="seg" role="group" aria-label="Shape" data-replay-pick="aggregation"></div></div>
+<div class="two" style="margin:0;gap:0"><div style="display:flex;flex-direction:column;border-right:1px solid var(--rule)"><div class="fig" data-replay="aggregation" style="min-height:420px"></div><div class="legend" data-replay-legend="aggregation" style="padding:0 16px 10px"></div><div class="ctrl" data-replay-ctrl="aggregation"></div></div>
+<div style="padding:18px" data-replay-side="aggregation"></div></div></div>
+<p class="stat" id="agg-stat"></p>
+</div></section>
+
+<section class="band" id="breaking"><div class="wrap">
+<div class="verdict" id="break-verdict"></div>
+<h2>Take agents away, and the shape decides what survives</h2>
+<p class="lede">We removed <span data-k="removalText"></span> of the <span data-k="robustN"></span> agents, either at random or the best-connected first (links recounted after each removal), and played the collect-7-numbers game again.</p>
+<div class="panel" style="margin-top:22px"><div class="bar"><div class="seg" role="group" aria-label="Shape" id="dmg-shape"></div><div class="seg" role="group" aria-label="Damage" id="dmg-cond"></div></div>
+<div class="two" style="margin:0;gap:0"><div style="display:flex;flex-direction:column;border-right:1px solid var(--rule)"><div class="fig" id="dmg-fig" style="min-height:460px"></div><div class="legend" id="dmg-legend" style="padding:0 16px 10px"></div><div class="ctrl" id="dmg-ctrl"></div></div>
+<div style="padding:20px;display:flex;flex-direction:column;gap:14px" id="dmg-side"></div></div></div>
+<div class="finding" id="break-findings"></div>
+<div class="panel" style="margin-top:28px"><h3>All 7 values arrived, as agents are removed</h3><p class="cap">Mean of 3 runs per point, ± sd. Left: removed at random. Right: the best-connected removed first.</p><div class="legend" data-legend="shapes"></div><div class="smalls two" style="margin:0;padding:0 12px 0 4px"><div class="mini"><div class="fig" id="rm-random" style="min-height:300px"></div></div><div class="mini"><div class="fig" id="rm-targeted" style="min-height:300px"></div></div></div><details data-table="rm"><summary>Show the numbers</summary></details></div>
+<div class="panel" style="margin-top:24px"><h3>What the damaged graph allows, and what arrived</h3><p class="cap">Ring: the share of readout agents the graph still connects to all 7 values within 9 links. Dot: the share that got them, mean of 3 runs. Nobody can beat the ring; a long gap means the values got lost on the way.</p><div class="legend"><span><i class="ring" style="--c:var(--ink2)"></i>what the graph allows</span><span><i style="--c:var(--ink2)"></i>what arrived</span></div><div id="dumb"></div></div>
+<div class="panel" style="margin-top:24px"><h3>Longer paths, more values lost</h3><p class="cap" id="relay-cap"></p><div class="smalls five" id="relay" style="padding:0 12px 12px"></div></div>
+</div></section>
+
+<section class="band alt" id="why"><div class="wrap">
+<h2>Is it the shape, or just path length and clustering?</h2>
+<p class="lede">A shape could be slower simply because its paths are longer. So we fitted each score twice: once with the shape alone, and once also with the measured structure of every run's own graph (average path length, clustering, the biggest hub and the input-to-readout distance). Group size is in both. A shape whose dark bar stays clear of zero differs from ER beyond what that structure explains.</p>
+<div class="legend" style="margin-top:16px"><span><i style="--c:var(--ink3)"></i>shape only</span><span><i style="--c:var(--prussian)"></i>shape and graph structure</span><span><i class="line" style="--c:var(--ink2)"></i>95 % interval</span></div>
+<div class="smalls three" id="forest"></div>
+<p class="stat" id="why-stat"></p>
+</div></section>
+
+<section class="band" id="checks"><div class="wrap">
+<h2>What we checked, and what to keep in mind</h2>
+<div class="two even">
+<div class="panel"><h3>The same runs on the other GPU</h3><p class="cap" id="gpu-cap"></p><div class="legend" id="gpu-legend"></div><div class="smalls three" style="margin:0;padding:0 8px"><div class="mini"><h4 style="padding-left:10px">All 7 values</h4><div class="fig" id="gpu-vc" style="min-height:230px"></div></div><div class="mini"><h4 style="padding-left:10px">Share of the 7 right</h4><div class="fig" id="gpu-pa" style="min-height:230px"></div></div><div class="mini"><h4 style="padding-left:10px">Identical replies</h4><div class="fig" id="gpu-same" style="min-height:230px"></div></div></div><details data-table="gpu"><summary>Show the numbers</summary></details></div>
+<div class="panel"><h3>Which GPU ran which shape</h3><p class="cap">The L40S jobs went shape by shape, the H200 jobs took what was left, so the GPU partly lines up with shape in the two big blocks. The check on the left found noise, not a bias.</p><div class="legend" id="split-legend"></div><div id="split" style="padding:8px 18px 16px"></div></div>
+</div>
+<div class="two even" style="margin-top:24px">
+<div class="panel"><h3>Valid replies in every run</h3><p class="cap">Each dot is one run. A run counts when at least 80 % of its replies are valid.</p><div class="fig" id="valid" style="min-height:260px"></div></div>
+<div class="panel"><h3>The longest prompt any agent saw</h3><p class="cap">Tokens, mean over games and runs. BA hubs read the most messages.</p><div class="legend" data-legend="shapes"></div><div class="fig" id="context" style="min-height:260px"></div><details data-table="context"><summary>Show the numbers</summary></details></div>
+</div>
+<ul class="caveats" id="caveats"></ul>
+</div></section>
+
+<section class="band alt" id="runs"><div class="wrap">
+<h2>Every run</h2>
+<p class="sub">Headline score: codes right at the readout, agents with the majority vote, or readout agents with all 7 values. Second score: rounds until half of the codes arrived, unanimous (1 or 0), or readout agents with the right sum. Click a column to sort.</p>
+<div class="runs-tools"><input type="search" id="runs-q" placeholder="Filter, for example BA or targeted" aria-label="Filter the runs"><span class="small" id="runs-n"></span><button class="btn" id="runs-csv">Download CSV</button></div>
+<div class="runs-box"><table id="runs-t"><thead></thead><tbody></tbody></table></div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap">
+<div><p><b>NeuroMesh</b>: brain-inspired networks of language-model agents. Built with <span class="num">neuromesh dashboard</span> from the logged runs, <span data-k="built"></span>. Every number on this page is computed from the runs' own logs; the regression and the tables also appear in the report (<span class="num">neuromesh report</span>).</p></div>
+<div><p id="foot-team"></p></div>
+</div></footer>
+<div class="tip" id="tip" role="tooltip"></div>
+<script id="nm-data" type="application/json">{{DATA}}</script>
+{{DEBUG}}
+<script>{{JS}}</script>
+</body>
+</html>
