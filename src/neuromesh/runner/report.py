@@ -12,8 +12,12 @@ Outputs in ``--out``:
 * ``summary.csv`` -- mean and 95% CI per evidence x model x task x topology x N x
   removal, over **scientifically valid** runs only
 * ``fig_scaling_<model>.png`` -- headline metric vs N per topology (valid runs)
+* ``fig_process_<model>.png`` / ``fig_aggregation_<model>.png`` -- secondary scores vs N
+  (propagation delay, fidelity over all agents, unanimity; values delivered vs sum correct)
+* ``fig_robustness_<model>_<task>_n<N>.png`` -- scores vs share of agents removed
+* ``regression_<model>.txt`` -- does topology matter once graph structure is controlled for?
 * ``legacy.csv`` -- classification of old ``hpc/results`` prototype folders
-* ``report.md`` -- counts by evidence class and status
+* ``report.md`` -- counts by evidence class and status, validity, and results tables
 
 Evidence classes are never pooled: ``mock``, ``local-small`` (Ollama models on a
 PC), ``qwen8``/``qwen4``/``deepseek8``/``moonlight16`` (Explorer) and
@@ -35,6 +39,27 @@ HEADLINE = [("fact_propagation", "readout_fidelity", "Readout fact fidelity"),
             ("aggregation", "exact_accuracy", "Exact aggregation accuracy")]
 BASELINE_COLUMN = {"fact_propagation": "fidelity", "consensus": "agreement_ratio",
                    "aggregation": "exact_accuracy"}
+#: Secondary scores from the same scorers (nothing new is measured). They show what still
+#: differs where a headline saturates (readout fidelity) or sits near zero (aggregation, whose
+#: readout agents often mis-add correct values: ``values_complete`` vs ``sum_accuracy``).
+PROCESS_PANELS = [
+    ("fact_propagation", "propagation_delay_t50", "Rounds until readout fidelity ≥ 0.5"),
+    ("fact_propagation", "network_fidelity", "Fact fidelity over all agents"),
+    ("consensus", "consensus_reached", "Unanimous at the end (share of runs)")]
+AGGREGATION_PANELS = [("aggregation", "values_complete", "All 7 values at the readout"),
+                      ("aggregation", "sum_accuracy", "Readout sum correct")]
+LABEL = {(t, m): label for t, m, label in HEADLINE + PROCESS_PANELS + AGGREGATION_PANELS}
+ROBUSTNESS_METRICS = {"fact_propagation": ["readout_fidelity", "network_fidelity"],
+                      "consensus": ["agreement_ratio"],
+                      "aggregation": ["exact_accuracy", "values_complete"]}
+#: Structure of the graph each run used (its graph.json), as in the reference-agent pilot.
+COVARIATES = ["average_shortest_path_length", "average_clustering", "degree_max",
+              "input_readout_mean_distance"]
+REGRESSION_OUTCOMES = [("fact_propagation", "propagation_delay_t50"),
+                       ("fact_propagation", "network_fidelity"),
+                       ("consensus", "agreement_ratio"), ("aggregation", "values_complete")]
+TASK_TITLE = {"fact_propagation": "Fact propagation", "consensus": "Consensus",
+              "aggregation": "Aggregation"}
 SUMMARY_METRICS = ["readout_fidelity", "network_fidelity", "distortion_rate",
                    "propagation_delay_t50", "agreement_ratio", "consensus_reached",
                    "convergence_round", "exact_accuracy", "partial_accuracy", "values_complete",
@@ -73,6 +98,7 @@ def load_run(exp_dir: Path) -> dict:
     if summary.get("status") not in DONE:
         return out
     spec = config["spec"]
+    meta.update(graph_structure(exp_dir, spec))
     instance = TaskInstance.model_validate(read_json(exp_dir / "instance.json"))
     records, _ = read_jsonl(exp_dir / "calls.jsonl")
     calls = [CallResult.from_record(r) for r in records]
@@ -88,6 +114,117 @@ def load_run(exp_dir: Path) -> dict:
     )
     out.update(result=result, instance=instance)
     return out
+
+
+def graph_structure(exp_dir: Path, spec: dict) -> dict:
+    """:data:`COVARIATES` of the graph the agents ran on (``graph.json``); {} if unreadable."""
+    import networkx as nx
+
+    from neuromesh.graphs import structural_metrics
+
+    data = read_json(exp_dir / "graph.json")
+    try:
+        graph = nx.Graph(topology=spec.get("topology"), n=spec.get("n"), seed=spec.get("seed"))
+        graph.add_nodes_from((v["id"], {"role": v.get("role"), "community": v.get("community")})
+                             for v in data["nodes"])
+        graph.add_edges_from(tuple(e) for e in data["edges"])
+        found = structural_metrics(graph)
+    except Exception:  # noqa: BLE001 - one unreadable graph must not stop a report
+        return {}
+    return {k: found.get(k) for k in COVARIATES}
+
+
+def _md_table(head: list[str], rows: list[list[str]]) -> list[str]:
+    return (["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
+            + ["| " + " | ".join(r) + " |" for r in rows])
+
+
+def _cell(summary, **where) -> str:
+    sel = summary
+    for key, value in where.items():
+        sel = sel[sel[key] == value]
+    if sel.empty:
+        return "—"
+    r = sel.iloc[0]
+    return f"{r['mean']:.2f} ± {r['sd']:.2f} ({int(r['n_runs'])})"
+
+
+def results_tables(valid_runs, title: str) -> list[str]:
+    """report.md section: per task and score, N down, topologies across, mean ± sd (runs)."""
+    from neuromesh.evaluation.plots import TOPOLOGY_LABEL, TOPOLOGY_ORDER
+    from neuromesh.evaluation.stats import summarize
+
+    tasks = set(valid_runs["task"])
+    wanted = [p for p in HEADLINE + PROCESS_PANELS + AGGREGATION_PANELS if p[0] in tasks]
+    summary = summarize(valid_runs, sorted({m for _, m, _ in wanted}), by=("task", "topology", "n"))
+    topos = [t for t in TOPOLOGY_ORDER if t in set(valid_runs["topology"])]
+    lines = [f"### {title}", ""]
+    for task, metric, label in wanted:
+        col = f"baseline_{BASELINE_COLUMN[task] if (task, metric, label) in HEADLINE else metric}"
+        runs = valid_runs[valid_runs["task"] == task]
+        # one agent's valid vote counts as agreement 1.0 by definition: not a comparison
+        single = task != "consensus" and col in runs and runs[col].notna().any()
+        rows = []
+        for n in sorted(runs["n"].unique()):
+            row = [str(int(n))] + [_cell(summary, task=task, metric=metric, topology=t, n=n)
+                                   for t in topos]
+            if single:
+                row.append(f"{runs[runs['n'] == n][col].mean():.2f}")
+            rows.append(row)
+        head = ["N", *(TOPOLOGY_LABEL[t] for t in topos)] + (["single agent"] if single else [])
+        lines += [f"**{TASK_TITLE[task]}: {label}** (`{metric}`)", "", *_md_table(head, rows), ""]
+        if task == "consensus" and metric == "agreement_ratio":
+            lines += ["No single-agent column: one agent's valid vote counts as agreement 1.0 by "
+                      "definition, so it is not a comparison.", ""]
+    return lines
+
+
+def robustness_tables(both, task: str, n: int, title: str) -> list[str]:
+    """report.md section: removal condition down, topologies across, mean ± sd (runs)."""
+    from neuromesh.evaluation.plots import TOPOLOGY_LABEL, TOPOLOGY_ORDER
+    from neuromesh.evaluation.stats import summarize
+
+    metrics = ROBUSTNESS_METRICS.get(task, [])
+    summary = summarize(both, metrics, by=("topology", "removal_mode", "removal_fraction"))
+    topos = [t for t in TOPOLOGY_ORDER if t in set(both["topology"])]
+    conditions = sorted({(m, f) for m, f in zip(both["removal_mode"], both["removal_fraction"],
+                                                 strict=True)},
+                        key=lambda c: (c[0] != "none", c[0], c[1]))
+    lines = [f"### {title}", ""]
+    for metric in metrics:
+        rows = [["intact" if mode == "none" else f"{mode} {100 * frac:g} %"]
+                + [_cell(summary, metric=metric, topology=t, removal_mode=mode,
+                         removal_fraction=frac) for t in topos] for mode, frac in conditions]
+        head = ["removed", *(TOPOLOGY_LABEL[t] for t in topos)]
+        lines += [f"**{TASK_TITLE[task]}, N = {n}: {LABEL.get((task, metric), metric)}** "
+                  f"(`{metric}`)", "", *_md_table(head, rows), ""]
+    return lines
+
+
+def regressions(valid_runs) -> str:
+    """Does topology matter once graph structure is controlled for? (text for one model)"""
+    import numpy as np
+
+    from neuromesh.evaluation.stats import covariate_regression
+
+    parts = ["OLS with HC1 robust standard errors: score ~ log2(N) + topology (ER is the",
+             "reference), then + the structure of each run's graph (" + ", ".join(COVARIATES)
+             + ").", "Intact graphs with N >= 14 (as in the reference pilot), scientifically "
+             "valid runs only.", "With 3 seeds per condition, read coefficients with their "
+             "CIs; covariates collinear with topology are dropped and listed.", ""]
+    for task, outcome in REGRESSION_OUTCOMES:
+        data = valid_runs[(valid_runs["task"] == task) & (valid_runs["n"] >= 14)]
+        if data.empty or outcome not in data:
+            continue
+        for name, covs in (("topology only", []), ("with structure", COVARIATES)):
+            parts.append(f"## {task}: {outcome}, {name}")
+            try:
+                res = covariate_regression(data, outcome, [c for c in covs if c in data])
+                parts.append(res.to_text() + (f"\ndropped: {res.dropped}" if res.dropped else ""))
+            except (ValueError, np.linalg.LinAlgError) as exc:
+                parts.append(f"not fitted: {exc}")
+            parts.append("")
+    return "\n".join(parts)
 
 
 def classify_legacy(run_dir: Path) -> dict:
@@ -131,7 +268,7 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
     import pandas as pd
 
     from neuromesh.evaluation import compute_metrics, summarize, to_frames
-    from neuromesh.evaluation.plots import plot_metric_vs_n
+    from neuromesh.evaluation.plots import plot_metric_vs_n, plot_metric_vs_removal
 
     out.mkdir(parents=True, exist_ok=True)
     dirs = [d for root in roots for d in find_experiments(root, include_archived)]
@@ -153,8 +290,10 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
         by = ("evidence", "model", "prompt_version", "task", "topology", "n", "removal_mode",
               "removal_fraction")
         summarize(valid, SUMMARY_METRICS, by=by).to_csv(out / "summary.csv", index=False)
+        results_md: list[str] = []
         groups = valid[valid["removal_mode"] == "none"].groupby(["model", "prompt_version"])
         for (model, version), sub in groups:
+            tag = f"{model.replace(':', '-')}_{version}"
             panels = [p for p in HEADLINE if p[0] in set(sub["task"])]
             if not panels:
                 continue
@@ -164,14 +303,52 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
                 rows = sub[sub["task"] == task]
                 if col in rows and rows[col].notna().any():
                     baseline[task] = float(rows[col].mean())
-            name = f"fig_scaling_{model.replace(':', '-')}_{version}.png"
-            plot_metric_vs_n(summarize(sub, [p[1] for p in panels]), panels, out / name, baseline)
+            plot_metric_vs_n(summarize(sub, [p[1] for p in panels]), panels,
+                             out / f"fig_scaling_{tag}.png", baseline)
+            for name, extra in (("process", PROCESS_PANELS), ("aggregation", AGGREGATION_PANELS)):
+                extra = [p for p in extra if p[0] in set(sub["task"])]
+                if not extra:
+                    continue
+                single = {}
+                for task, metric, _ in extra:
+                    col, rows = f"baseline_{metric}", sub[sub["task"] == task]
+                    if col in rows and rows[col].notna().any():
+                        single[(task, metric)] = float(rows[col].mean())
+                plot_metric_vs_n(summarize(sub, [p[1] for p in extra]), extra,
+                                 out / f"fig_{name}_{tag}.png", single)
+            (out / f"regression_{tag}.txt").write_text(regressions(sub) + "\n", encoding="utf-8")
+            results_md += results_tables(sub, f"{model}, prompt {version}: intact graphs")
+        removed = valid[valid["removal_mode"] != "none"]
+        for (model, version, task, n), sub in removed.groupby(
+                ["model", "prompt_version", "task", "n"]):
+            same = valid[(valid["model"] == model) & (valid["prompt_version"] == version)
+                         & (valid["task"] == task) & (valid["n"] == n)]  # intact + removed
+            wanted = ROBUSTNESS_METRICS.get(task, [])
+            panels = [(mode, metric, LABEL.get((task, metric), metric)) for metric in wanted
+                      for mode in sorted(set(sub["removal_mode"]))]
+            if not panels:
+                continue
+            tag = f"{model.replace(':', '-')}_{version}"
+            stats = summarize(same, wanted, by=("topology", "removal_mode", "removal_fraction"))
+            plot_metric_vs_removal(stats, panels, out / f"fig_robustness_{tag}_{task}_n{n:03d}.png",
+                                   f"{TASK_TITLE[task]}, N = {n}")
+            results_md += robustness_tables(same, task, n, f"{model}, prompt {version}: "
+                                            f"{TASK_TITLE[task].lower()} with agents removed")
         table = metrics.groupby(["evidence", "model", "prompt_version", "status"]).size()
         table = table.rename("runs")
         lines += ["## Finished runs by evidence class", "", "```",
                   table.to_string(), "```", "",
                   "Only runs with `scientifically_valid` enter summary.csv and the figures.",
                   ""]
+        rate = metrics["valid_turn_rate"].dropna()
+        lines += [f"Scientifically valid: {len(valid)} of {len(metrics)} finished runs. Valid "
+                  f"agent replies per run: mean {rate.mean():.3f}, lowest {rate.min():.3f}. "
+                  f"Messages dropped: {int(metrics['messages_dropped'].fillna(0).sum())}.", ""]
+        if results_md:
+            lines += ["## Results (mean ± sd over seeds, runs in brackets)", "",
+                      "Figures: `fig_scaling_*` (headline scores), `fig_process_*` and "
+                      "`fig_aggregation_*` (secondary scores), `fig_robustness_*`; "
+                      "`regression_*.txt` (topology vs graph structure).", "", *results_md]
     statuses = pd.Series([experiment_status(d)["status"] for d in dirs], dtype="object")
     if len(statuses):
         lines += ["## All experiments by status", "", "```",

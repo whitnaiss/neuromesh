@@ -148,6 +148,40 @@ def test_configs_naming_different_models_need_an_explicit_model(tmp_path, capsys
     assert "a+b: 1 runs" in capsys.readouterr().out  # same experiment in both files
 
 
+def test_report_secondary_scores_robustness_tables_and_regression(tmp_path):
+    results = tmp_path / "results"
+    body = ("topologies: [er, ws]\nscales: [7, 14]\ntasks: [fact_propagation, aggregation]\n"
+            "seeds: [0, 1]\nrounds: 3\nllm: {backend: mock}\n")
+    removal = ("topologies: [er, ws]\nscales: [14]\ntasks: [aggregation]\nseeds: [0, 1]\n"
+               "rounds: 3\nremovals: [{mode: random, fraction: 0.2}, {mode: targeted, "
+               "fraction: 0.2}]\nllm: {backend: mock}\n")
+    for name, text in (("core", body), ("robust", removal)):
+        (tmp_path / f"{name}.yaml").write_text(f"name: {name}\n{text}")
+    assert main(["run", str(tmp_path / "core.yaml"), str(tmp_path / "robust.yaml"),
+                 "--results-dir", str(results), "--no-fsync", "--quiet"]) == 0
+    out = tmp_path / "report"
+    assert main(["report", str(results), "--out", str(out)]) == 0
+    import pandas as pd
+
+    metrics = pd.read_csv(out / "metrics.csv")
+    assert len(metrics) == 16 + 8
+    # each run's own graph structure is recorded, also for the damaged graphs (a removal that
+    # splits the graph leaves the mean path length undefined, as in structural_metrics)
+    intact = metrics[metrics["removal_mode"] == "none"]
+    assert intact["average_shortest_path_length"].notna().all()
+    assert metrics["input_readout_mean_distance"].notna().all()
+    for fig in ("fig_scaling_mock", "fig_process_mock", "fig_aggregation_mock",
+                "fig_robustness_mock"):
+        assert list(out.glob(f"{fig}_*.png")), fig
+    assert "fact_propagation: propagation_delay_t50, with structure" in next(
+        out.glob("regression_mock_*.txt")).read_text()
+    report = (out / "report.md").read_text()
+    assert "Scientifically valid: 24 of 24 finished runs" in report
+    assert "**Aggregation: All 7 values at the readout** (`values_complete`)" in report
+    assert "| N | ER | WS | single agent |" in report
+    assert "| intact |" in report and "| random 20 % |" in report and "| targeted 20 % |" in report
+
+
 def test_report_keeps_teammates_copies_of_one_condition_apart(tmp_path):
     alice, bob = tmp_path / "alice", tmp_path / "bob"
     for results in (alice, bob):

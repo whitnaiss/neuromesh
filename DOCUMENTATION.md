@@ -160,9 +160,16 @@ neuromesh report results/explorer --out results/report
 
 It reads every experiment folder and writes `status.csv` (every experiment), `metrics.csv` (one
 row per finished run: scores, tokens, validity, baseline, model, prompt version),
-`summary.csv` (means and 95 % intervals per condition, valid runs only), one figure per model
-and prompt version, and `runs.jsonl`/`calls.jsonl` in Track C's table format. Different models,
-prompt versions and evidence types (mock, local, Explorer, legacy) are never pooled.
+`summary.csv` (means and 95 % intervals per condition, valid runs only) and
+`runs.jsonl`/`calls.jsonl` in Track C's table format. Per model and prompt version it draws
+`fig_scaling_*` (the headline score of each task against N), `fig_process_*` and
+`fig_aggregation_*` (secondary scores from the same scorers: rounds until the fact reaches the
+readout, fidelity over all agents, unanimity, all 7 values delivered vs. the sum correct),
+`fig_robustness_*` once runs with removed agents exist, and `regression_*.txt` (does topology
+still matter once each run's graph structure, from its `graph.json`, is controlled for?).
+`report.md` lists validity and every score as a table (N down, topologies across,
+mean ± sd over seeds). Different models, prompt versions and evidence types (mock, local,
+Explorer, legacy) are never pooled.
 
 ### 2.6 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
 
