@@ -518,12 +518,28 @@ is about.
   sit is part of the shape. The input–readout distance is in the regression for that reason; the
   delay above is what remains after it.
 
-Still running on Dec 3: the 112-agent block (45 runs) and the robustness block (60 runs), on two
-L40S chains and on H200 GPUs (about 2.4 times faster per run). GPU speed does not change the
+The 112-agent block (45 runs) and the robustness block (60 runs) finished on Dec 3 at 08:47, on
+two L40S chains and on H200 GPUs (about 2.4 times faster per run). GPU speed does not change the
 scores: every run has 10 rounds, the model always picks its most likely next word, and nothing
-inside a run has a time limit. Each run records its GPU. The H200 jobs go through their runs
-in an order that covers all five shapes equally, so the GPU type does not line up with the
-shape.
+inside a run has a time limit. Each run records its GPU.
+
+**Which GPU ran which shape (not balanced).** The H200 jobs went through their lists in an order
+that mixes the shapes, but the L40S chains went shape by shape (ER first) and had already done
+most of the ER, WS and BA runs when the H200 jobs started, so the H200 got the runs that were
+left, mostly Modular and Yeo-SBM:
+
+| Block | ER | WS | BA | Modular | Yeo-SBM |
+| --- | --- | --- | --- | --- | --- |
+| 112 agents, intact (L40S / H200) | 9 / 0 | 9 / 0 | 9 / 0 | 6 / 3 | 3 / 6 |
+| 112 agents, robustness (L40S / H200) | 8 / 4 | 7 / 5 | 2 / 10 | 1 / 11 | 1 / 11 |
+
+The core block (180 runs, 7–56 agents) ran on the L40S only. Both GPU types run the same model
+files at the same precision with the same software; the GPU only changes rounding in the last
+digits, which can change a reply where two words are almost equally likely, so a run might not
+come out word for word the same on the other GPU, but nothing makes one GPU better or worse at
+the games. A small check would settle it: run a few of the H200 runs again on the L40S (for
+example BA with 10 % targeted removal, 3 runs, about 1 L40S-hour) into a separate results folder
+and compare the scores. Not run yet.
 
 ### 12.2 Explorer, Qwen3-8B (the study model), 7 agents, ER network, seed 0 (first check, Dec 2)
 
@@ -595,14 +611,16 @@ Done on Dec 2: the clearer aggregation instruction (prompt v4: "the sum must be 
 not a formula"), batching (2.3 times faster), groups up to 56 agents including an experiment
 continued across two jobs, and the start of the Qwen3-8B study.
 
-1. Finish the 285 Qwen3-8B runs (§8). The core block is done (§12.1). The 112-agent and
-   robustness runs go on two self-continuing L40S chains and on H200 jobs whenever an H200 is
-   free (the A100 jobs were cancelled on Dec 3 after waiting more than 11 hours). Every job saves
-   as it goes; an unfinished run continues in the next job.
-2. Back up the results to Google Drive after each block.
-3. Tables, confidence intervals and figures for the report (`neuromesh report`, on a computer
+1. ~~Finish the 285 Qwen3-8B runs (§8).~~ Done on Dec 3 at 08:47: all 285 completed and
+   scientifically valid (core on the L40S; 112-agent and robustness blocks on two L40S chains and
+   H200 jobs; the A100 jobs were cancelled after waiting more than 11 hours). Results for the two
+   big blocks: to be written from the full report.
+2. Back up the results to Google Drive after each block (the backup of the finished study was
+   started on Dec 3, 09:01).
+3. Optional check that the GPU type does not matter (§12.1): a few H200 runs again on the L40S.
+4. Tables, confidence intervals and figures for the report (`neuromesh report`, on a computer
    with pandas).
-4. If time allows: the same runs with Qwen3-4B, and DeepSeek-R1-Distill-8B (slower, because it
+5. If time allows: the same runs with Qwen3-4B, and DeepSeek-R1-Distill-8B (slower, because it
    writes out its reasoning before answering; probably A100 only).
 
 ---

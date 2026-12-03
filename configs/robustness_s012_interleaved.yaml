@@ -1,7 +1,9 @@
 # Qwen3-8B study, block 3 in a different order: the same 60 runs as robustness_s012.yaml (same
 # experiment ids, so finished runs are shared and skipped), listed seed -> removal -> topology.
-# A job that stops early has then covered all five topologies about equally, so the GPU a run
-# used does not line up with its topology. Used for the extra H200 job (Dec 3):
+# A job that stops early has then covered all five topologies about equally. That keeps the
+# GPU type from lining up with topology only if the other jobs on these runs mix them too: on
+# Dec 3 the L40S chains went topology by topology, so the H200 jobs got mostly Modular and
+# Yeo-SBM runs (DOCUMENTATION.md section 5). Used for the extra H200 job (Dec 3):
 #   MODEL=qwen8 CONFIG=../configs/robustness_s012_interleaved.yaml BATCH_SIZE=16 \
 #     sbatch -p gpu-short --gres=gpu:h200:1 -t 02:00:00 -J nm-robust-h200 run.sbatch
 name: robustness_s012_interleaved

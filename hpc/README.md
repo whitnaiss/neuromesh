@@ -501,7 +501,9 @@ done
   `gpu-interactive` 2 at once (2 h, the same nodes, meant for interactive sessions);
   `courses-gpu` 2 at once (1 day, P100/V100 only: no bf16, too little memory for the study).
   For an extra H200 job on block 3, use `configs/robustness_s012_interleaved.yaml` (the same
-  60 runs, ordered so a job that stops early covers every topology about equally):
+  60 runs, ordered so a job that stops early covers every topology about equally; the GPU type
+  still lines up with topology if the other jobs on these runs go topology by topology, as the
+  L40S chains did on Dec 3):
   `MODEL=qwen8 CONFIG=../configs/robustness_s012_interleaved.yaml BATCH_SIZE=16 sbatch -p gpu-short --gres=gpu:h200:1 -t 02:00:00 -J nm-robust-h200 run.sbatch`.
 
 **Local PC (RTX 5060 8 GB):**
