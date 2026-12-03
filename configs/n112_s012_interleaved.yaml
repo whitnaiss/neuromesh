@@ -1,0 +1,58 @@
+# Qwen3-8B study, block 2 in a different order: the same 45 runs as n112_s012.yaml (same
+# experiment ids, so finished runs are shared and skipped), listed seed -> task -> topology.
+# A job that stops early has then covered all five topologies about equally, so the GPU a run
+# used does not line up with its topology. Used for the extra H200 chain (Dec 3):
+#   RESUBMIT=2 MAX_JOBS=8 MODEL=qwen8 BATCH_SIZE=16 \
+#     CONFIG=../configs/n112_s012_interleaved.yaml,../configs/robustness_s012_interleaved.yaml \
+#     ./submit_chain.sh -p gpu --gres=gpu:h200:1 -t 02:00:00 -J nm-n112-h200
+name: n112_s012_interleaved
+rounds: 10
+mean_degree: 4
+history_rounds: 3
+llm: {backend: hf_local, model: qwen8}
+experiments:
+  - {topology: er, n: 112, task: fact_propagation, seed: 0}
+  - {topology: ws, n: 112, task: fact_propagation, seed: 0}
+  - {topology: ba, n: 112, task: fact_propagation, seed: 0}
+  - {topology: modular, n: 112, task: fact_propagation, seed: 0}
+  - {topology: yeo_sbm, n: 112, task: fact_propagation, seed: 0}
+  - {topology: er, n: 112, task: consensus, seed: 0}
+  - {topology: ws, n: 112, task: consensus, seed: 0}
+  - {topology: ba, n: 112, task: consensus, seed: 0}
+  - {topology: modular, n: 112, task: consensus, seed: 0}
+  - {topology: yeo_sbm, n: 112, task: consensus, seed: 0}
+  - {topology: er, n: 112, task: aggregation, seed: 0}
+  - {topology: ws, n: 112, task: aggregation, seed: 0}
+  - {topology: ba, n: 112, task: aggregation, seed: 0}
+  - {topology: modular, n: 112, task: aggregation, seed: 0}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 0}
+  - {topology: er, n: 112, task: fact_propagation, seed: 1}
+  - {topology: ws, n: 112, task: fact_propagation, seed: 1}
+  - {topology: ba, n: 112, task: fact_propagation, seed: 1}
+  - {topology: modular, n: 112, task: fact_propagation, seed: 1}
+  - {topology: yeo_sbm, n: 112, task: fact_propagation, seed: 1}
+  - {topology: er, n: 112, task: consensus, seed: 1}
+  - {topology: ws, n: 112, task: consensus, seed: 1}
+  - {topology: ba, n: 112, task: consensus, seed: 1}
+  - {topology: modular, n: 112, task: consensus, seed: 1}
+  - {topology: yeo_sbm, n: 112, task: consensus, seed: 1}
+  - {topology: er, n: 112, task: aggregation, seed: 1}
+  - {topology: ws, n: 112, task: aggregation, seed: 1}
+  - {topology: ba, n: 112, task: aggregation, seed: 1}
+  - {topology: modular, n: 112, task: aggregation, seed: 1}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 1}
+  - {topology: er, n: 112, task: fact_propagation, seed: 2}
+  - {topology: ws, n: 112, task: fact_propagation, seed: 2}
+  - {topology: ba, n: 112, task: fact_propagation, seed: 2}
+  - {topology: modular, n: 112, task: fact_propagation, seed: 2}
+  - {topology: yeo_sbm, n: 112, task: fact_propagation, seed: 2}
+  - {topology: er, n: 112, task: consensus, seed: 2}
+  - {topology: ws, n: 112, task: consensus, seed: 2}
+  - {topology: ba, n: 112, task: consensus, seed: 2}
+  - {topology: modular, n: 112, task: consensus, seed: 2}
+  - {topology: yeo_sbm, n: 112, task: consensus, seed: 2}
+  - {topology: er, n: 112, task: aggregation, seed: 2}
+  - {topology: ws, n: 112, task: aggregation, seed: 2}
+  - {topology: ba, n: 112, task: aggregation, seed: 2}
+  - {topology: modular, n: 112, task: aggregation, seed: 2}
+  - {topology: yeo_sbm, n: 112, task: aggregation, seed: 2}
