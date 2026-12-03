@@ -188,7 +188,42 @@ To compare two copies of the same experiments (for example run on two GPU types)
 experiment, whether graph, task and identity are the same, both sets of scores, and how many
 agent replies are identical (read-only, standard library only).
 
-### 2.6 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
+### 2.6 `neuromesh dashboard` — the interactive dashboard (on a computer with Plotly)
+
+```bash
+pip install -e ".[viz]"        # once: adds Plotly
+neuromesh dashboard results/explorer-study --check results/gpu-check --out docs/dashboard/index.html
+```
+
+It reads the same experiment folders as `neuromesh report` (read-only and with the same loader,
+so the numbers agree) and writes one HTML file to open in a browser. It loads Plotly from its
+CDN; `--plotly-js inline` embeds it instead (about 4.6 MB more) for offline use. The tabs:
+
+* **Overview**: the study in numbers and the answer for each game, with the test behind it
+  (the topology terms of the report's regression at p < 0.05; for the removal runs a one-way
+  ANOVA across topologies in each condition).
+* **Topologies**: how each shape is built (an animation of the real seed-0 graph at 56 agents),
+  its structure against N, and how many links each agent has.
+* **Replays**: one real run of each game on each shape, replayed from its logs round by round:
+  every agent's state scored with the game's own scorer, the links that carried a message in
+  that round, and the run's score.
+* **Results**: six scores against N, and the score after every round for a chosen group size.
+* **Robustness**: what still arrives after removing agents, what each damaged graph allows
+  against what arrived, the share that got through against the links needed, and replays of
+  damaged runs (removed agents shown where they were).
+* **Statistics**: each topology against ER, with and without each run's graph structure in the
+  model (the report's regression, as a chart).
+* **Costs & GPUs**: tokens, the longest prompt, valid replies per run, minutes per GPU type,
+  which GPU type ran which shape, and the GPU check (`--check`: reruns compared with the study,
+  as `scripts/compare_runs.py`).
+* **All runs**: every run in a sortable, filterable table with a CSV download.
+
+Light and dark themes use a validated colour-blind-safe palette (the five topologies always
+have the same colours). A topology filter at the top applies to every chart, and every chart
+has a table view. Only one model and prompt version is shown (the one with the most runs); the
+footer says how many runs were left out.
+
+### 2.7 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
 
 ```bash
 cd hpc && sbatch backup_to_drive.sbatch      # -> gdrive:neuromesh/explorer/
@@ -203,13 +238,13 @@ Drive up to date. It refuses to write into an existing folder it did not create 
 small marker file the first time). At the end it runs `rclone check` on every results file and
 prints the tree of what is on the Drive (`hpc/backup-<jobid>.out`).
 
-### 2.7 Old scripts (unchanged)
+### 2.8 Old scripts (unchanged)
 
 `sbatch run.sbatch` without `TASK` still runs the ring prototype (`prototype_network.py`),
 `SCRIPT=example_agents.py sbatch run.sbatch` the two-agent demo, and `queue_remaining.sh` keeps
 working. Their outputs go to `hpc/results/` and are not study results.
 
-### 2.8 Local commands (your PC, no GPU or paid API needed)
+### 2.9 Local commands (your PC, no GPU or paid API needed)
 
 ```bash
 source .venv/bin/activate

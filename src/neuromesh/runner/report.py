@@ -343,28 +343,46 @@ def classify_legacy(run_dir: Path) -> dict:
     }
 
 
+def collect(roots: list[Path], include_archived: bool = False) -> dict:
+    """Read every experiment under ``roots``: what write_report (and the dashboard) tabulate.
+
+    Returns ``dirs`` (every experiment folder), ``finished`` (load_run of the finished ones) and,
+    once something has finished, Track C's ``runs``/``calls`` frames and ``metrics`` (one row per
+    finished run: scores, costs, validity, graph structure, GPU); otherwise those three are None.
+    """
+    import pandas as pd
+
+    from neuromesh.evaluation import compute_metrics, to_frames
+
+    dirs = [d for root in roots for d in find_experiments(root, include_archived)]
+    finished = [x for x in (load_run(d) for d in dirs) if x["result"] is not None]
+    out = {"dirs": dirs, "finished": finished, "runs": None, "calls": None, "metrics": None}
+    if finished:
+        runs, calls = to_frames([(x["result"], x["instance"]) for x in finished])
+        meta = pd.DataFrame([x["meta"] for x in finished])
+        metrics = compute_metrics(runs, calls).merge(meta, on="run_id")
+        metrics["replicate_of_same_condition"] = metrics["exp_id"].duplicated(keep=False)
+        out.update(runs=runs, calls=calls, metrics=metrics)
+    return out
+
+
 def write_report(roots: list[Path], out: Path, include_archived: bool = False,
                  legacy: list[Path] | None = None) -> Path:
     import pandas as pd
 
-    from neuromesh.evaluation import compute_metrics, summarize, to_frames
+    from neuromesh.evaluation import summarize
     from neuromesh.evaluation.plots import plot_metric_vs_n, plot_metric_vs_removal
 
     out.mkdir(parents=True, exist_ok=True)
-    dirs = [d for root in roots for d in find_experiments(root, include_archived)]
+    got = collect(roots, include_archived)
+    dirs, finished = got["dirs"], got["finished"]
     pd.DataFrame([experiment_status(d) for d in dirs]).to_csv(out / "status.csv", index=False)
-    loaded = [load_run(d) for d in dirs]
-    finished = [x for x in loaded if x["result"] is not None]
     lines = ["# NeuroMesh results report", "", f"Experiments found: {len(dirs)}; finished: "
              f"{len(finished)}.", ""]
     if finished:
-        runs, calls = to_frames([(x["result"], x["instance"]) for x in finished])
+        runs, calls, metrics = got["runs"], got["calls"], got["metrics"]
         runs.to_json(out / "runs.jsonl", orient="records", lines=True)
         calls.to_json(out / "calls.jsonl", orient="records", lines=True)
-        meta = pd.DataFrame([x["meta"] for x in finished])
-        metrics = compute_metrics(runs, calls).merge(meta, on="run_id")
-        duplicated = metrics["exp_id"].duplicated(keep=False)
-        metrics["replicate_of_same_condition"] = duplicated
         metrics.to_csv(out / "metrics.csv", index=False)
         valid = metrics[metrics["scientifically_valid"]]
         by = ("evidence", "model", "prompt_version", "task", "topology", "n", "removal_mode",
@@ -447,4 +465,4 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
     return out
 
 
-__all__ = ["classify_legacy", "load_run", "write_report"]
+__all__ = ["classify_legacy", "collect", "load_run", "write_report"]

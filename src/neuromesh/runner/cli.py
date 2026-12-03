@@ -7,6 +7,7 @@
     neuromesh run configs/pilot.yaml --dry-run
     neuromesh status results/
     neuromesh report results/ --out results/report
+    neuromesh dashboard results/ --out docs/dashboard/index.html
     neuromesh show-prompt results/mock/<exp_id> r03-n005
     neuromesh check-env --model qwen8
 
@@ -114,6 +115,15 @@ def build_parser() -> argparse.ArgumentParser:
     rep.add_argument("--include-archived", action="store_true")
     rep.add_argument("--legacy", nargs="*", default=[],
                      help="old hpc/results prototype folders to classify (read-only)")
+
+    dash = sub.add_parser("dashboard", help="interactive HTML dashboard of the results (Plotly)")
+    dash.add_argument("results_dirs", nargs="+")
+    dash.add_argument("--out", required=True, help="HTML file to write")
+    dash.add_argument("--check", nargs="*", default=[],
+                      help="results folders of reruns to compare with the study (GPU check)")
+    dash.add_argument("--include-archived", action="store_true")
+    dash.add_argument("--plotly-js", choices=["cdn", "inline"], default="cdn",
+                      help="load Plotly from its CDN (small file) or embed it (works offline)")
 
     sp = sub.add_parser("show-prompt", help="rebuild the exact prompt of one logged call")
     sp.add_argument("exp_dir")
@@ -432,6 +442,23 @@ def main(argv: list[str] | None = None) -> int:
                            include_archived=args.include_archived,
                            legacy=[Path(p) for p in args.legacy])
         print(f"report written to {out}")
+        return EXIT_OK
+    if args.command == "dashboard":
+        try:
+            from neuromesh.viz.dashboard import write_dashboard
+        except ImportError as exc:
+            print(f"the dashboard needs Plotly ({exc}): pip install -e \".[viz]\"",
+                  file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            out = write_dashboard([Path(p) for p in args.results_dirs], Path(args.out),
+                                  check=[Path(p) for p in args.check] or None,
+                                  include_archived=args.include_archived,
+                                  plotly_js=args.plotly_js)
+        except ValueError as exc:
+            print(f"dashboard: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+        print(f"dashboard written to {out}")
         return EXIT_OK
     if args.command == "show-prompt":
         return _show_prompt(args)

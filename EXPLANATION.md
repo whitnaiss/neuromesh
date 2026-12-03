@@ -481,6 +481,10 @@ all: model, task, shape, 7 agents, 10 rounds, seed 0.
 
 ## 12. What the results so far say — and what they do not
 
+Everything in this section can also be explored in the interactive dashboard,
+[`docs/dashboard/index.html`](docs/dashboard/index.html) (open it in a browser): the five shapes
+being built, real runs replayed round by round, and every chart with its numbers.
+
 ### 12.1 The Qwen3-8B study, core block: 180 runs (finished Dec 3)
 
 All 180 core runs finished on Explorer's L40S GPUs: five network shapes, 7, 14, 28 and 56
@@ -723,7 +727,9 @@ continued across two jobs, and the start of the Qwen3-8B study.
    the L40S; different wording, the same scores.
 4. ~~Tables, confidence intervals and figures for the report.~~ Done: `results/report-study/`
    (`neuromesh report` on all 285 runs), including what each damaged graph still allows.
-5. If time allows: the same runs with Qwen3-4B, and DeepSeek-R1-Distill-8B (slower, because it
+5. ~~An interactive view of the results.~~ Done: `docs/dashboard/index.html`
+   (`neuromesh dashboard`).
+6. If time allows: the same runs with Qwen3-4B, and DeepSeek-R1-Distill-8B (slower, because it
    writes out its reasoning before answering; probably A100 only).
 
 ---
