@@ -481,7 +481,51 @@ all: model, task, shape, 7 agents, 10 rounds, seed 0.
 
 ## 12. What the results so far say — and what they do not
 
-### 12.1 Explorer, Qwen3-8B (the study model), 7 agents, ER network, seed 0
+### 12.1 The Qwen3-8B study, core block: 180 runs (finished Dec 3)
+
+All 180 core runs finished on Explorer's L40S GPUs: five network shapes, 7, 14, 28 and 56
+agents, the three games and seeds 0, 1 and 2 (15.6 GPU-hours). Every run is scientifically
+valid: on average 99.7 % of the agents' replies were valid (lowest run 94.3 %), and no message
+was dropped. Tables and figures: `results/report-core/` (`neuromesh report`).
+
+**Does the network shape matter? So far:**
+
+| Game | What we see | Does the shape matter? |
+| --- | --- | --- |
+| Fact propagation | The codes reach the readout agents exactly in every shape and size (fidelity 1.00; one Yeo-SBM run with 7 agents 0.93) | **Yes, for speed.** On ER, the readout agents hold half of the codes correctly (on average) after about 2 rounds. WS takes 0.4 rounds longer, BA 0.6, Modular 0.7 and Yeo-SBM 0.9 (14–56 agents; every difference p < 0.05, Yeo-SBM p < 0.001) |
+| Consensus | Agreement falls as the group grows, by about 0.06 per doubling; at 28 and 56 agents no shape ever became unanimous | **Not clearly.** No shape differs from ER by more than chance (all p > 0.14); the size matters more |
+| Aggregation | All 7 numbers reach the readout agents almost always (0.83–1.00 from 14 agents up), but the network's sum is mostly wrong (0–50 % correct). One agent alone with the same numbers gets 73–80 % right | **No.** The shapes do not differ; the bottleneck is the model's arithmetic, not the network |
+
+**Why the speed difference is interesting.** The regression (`regression_*.txt`) asks whether
+the shape still matters once the measurable structure of each run's own graph is accounted
+for: average path length, clustering, the largest hub, and the distance from the input to the
+readout agents. Clustering (+1.7 rounds from no clustering to full clustering) and the distance
+(+0.6 rounds per hop) explain the WS and BA delays. Modular (+0.5 rounds, p = 0.005) and Yeo-SBM
+(+0.7 rounds, p < 0.001) stay slower. So the **group structure itself** slows the spread, probably
+because the codes have to cross the few links between groups. This is the brain-like property the project
+is about.
+
+**How careful to be:**
+
+* Three seeds per condition, so the intervals are wide; small differences (in consensus, say)
+  cannot be seen yet.
+* Fact propagation is at its ceiling (everything arrives within 10 rounds), so the speed
+  (rounds until the readout agents hold half of the codes correctly) is the measure that
+  separates the shapes.
+* Many tests were run (8 regressions with several terms each). The Yeo-SBM delay (p < 0.001)
+  is strong enough to survive a strict correction for that; the others are hints, not proof.
+* In Modular and Yeo-SBM the roles follow the groups (§13), so where the input and readout agents
+  sit is part of the shape. The input–readout distance is in the regression for that reason; the
+  delay above is what remains after it.
+
+Still running on Dec 3: the 112-agent block (45 runs) and the robustness block (60 runs), on two
+L40S chains and on H200 GPUs (about 2.4 times faster per run). GPU speed does not change the
+scores: every run has 10 rounds, the model always picks its most likely next word, and nothing
+inside a run has a time limit. Each run records its GPU. The H200 jobs go through their runs
+in an order that covers all five shapes equally, so the GPU type does not line up with the
+shape.
+
+### 12.2 Explorer, Qwen3-8B (the study model), 7 agents, ER network, seed 0 (first check, Dec 2)
 
 | Game | Valid replies | Result | One agent alone |
 | --- | --- | --- | --- |
@@ -501,7 +545,7 @@ What happened inside:
   not valid JSON, so they counted as unreadable. This is the next thing to make clearer in the
   instructions.
 
-### 12.2 Laptop, Qwen2.5-7B (small development model), all shapes, 7 and 14 agents
+### 12.3 Laptop, Qwen2.5-7B (small development model), all shapes, 7 and 14 agents
 
 * **Fact propagation:** perfect (1.00) in 9 of 10 conditions; BA with 14 agents reached 0.50.
 * **Consensus:** full agreement on ER at both sizes and on BA with 7 agents; 0.50–0.71
@@ -513,16 +557,17 @@ What happened inside:
   forth in lockstep (0,1,0,1, …). Everyone copied the majority of the previous round at the same
   time, a known effect of synchronous voting.
 
-### 12.3 What this does **not** tell us yet
+### 12.4 What the early checks did **not** tell us
 
-These were **checks that the system works**, not the experiment itself:
+§12.2 and §12.3 were **checks that the system works**, not the experiment itself:
 
 * one seed and one network per condition, so no averages or confidence intervals;
 * only 7 and 14 agents, while the interesting effects of size are expected at 56–112;
 * the laptop model is not the study model.
 
-So **no conclusions about which network shape is better can be drawn yet**. That needs the real
-runs: Qwen3-8B, all sizes, several seeds.
+They allowed no conclusion about the network shapes. The core block (§12.1) is the first real
+answer; the 112-agent and robustness blocks will test it at the largest size and when agents
+are removed.
 
 ---
 
@@ -550,9 +595,10 @@ Done on Dec 2: the clearer aggregation instruction (prompt v4: "the sum must be 
 not a formula"), batching (2.3 times faster), groups up to 56 agents including an experiment
 continued across two jobs, and the start of the Qwen3-8B study.
 
-1. Finish the 285 Qwen3-8B runs (§8): the core runs on L40S nodes, the 112-agent and robustness
-   runs on A100 nodes when they are free. Every job saves as it goes; an unfinished run continues
-   in the next job.
+1. Finish the 285 Qwen3-8B runs (§8). The core block is done (§12.1). The 112-agent and
+   robustness runs go on two self-continuing L40S chains and on H200 jobs whenever an H200 is
+   free (the A100 jobs were cancelled on Dec 3 after waiting more than 11 hours). Every job saves
+   as it goes; an unfinished run continues in the next job.
 2. Back up the results to Google Drive after each block.
 3. Tables, confidence intervals and figures for the report (`neuromesh report`, on a computer
    with pandas).

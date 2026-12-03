@@ -17,7 +17,8 @@ Outputs in ``--out``:
 * ``fig_robustness_<model>_<task>_n<N>.png`` -- scores vs share of agents removed
 * ``regression_<model>.txt`` -- does topology matter once graph structure is controlled for?
 * ``legacy.csv`` -- classification of old ``hpc/results`` prototype folders
-* ``report.md`` -- counts by evidence class and status, validity, and results tables
+* ``report.md`` -- counts by evidence class and status, validity, run time per GPU type
+  (never averaged across GPU types) and results tables
 
 Evidence classes are never pooled: ``mock``, ``local-small`` (Ollama models on a
 PC), ``qwen8``/``qwen4``/``deepseek8``/``moonlight16`` (Explorer) and
@@ -64,7 +65,9 @@ SUMMARY_METRICS = ["readout_fidelity", "network_fidelity", "distortion_rate",
                    "propagation_delay_t50", "agreement_ratio", "consensus_reached",
                    "convergence_round", "exact_accuracy", "partial_accuracy", "values_complete",
                    "sum_accuracy", "total_tokens", "tokens_per_agent", "max_context_tokens",
-                   "parse_error_rate", "valid_turn_rate", "wall_clock_s"]
+                   "parse_error_rate", "valid_turn_rate"]
+# Run time is not averaged per condition: runs of one block may use different GPU types, and
+# seconds are only comparable within one type. compute_table() reports it per GPU instead.
 
 
 def load_run(exp_dir: Path) -> dict:
@@ -92,6 +95,8 @@ def load_run(exp_dir: Path) -> dict:
         "messages_dropped": validity.get("messages_dropped"),
         "messages_truncated": validity.get("messages_truncated"),
         "segments": len(summary.get("segments") or []),
+        # the GPU type that ran it ("L40S", "H200"); None for the mock backend
+        "gpu": ((config.get("model_info") or {}).get("gpu") or "").replace("NVIDIA ", "") or None,
         **{f"baseline_{k}": v for k, v in baseline.items()},
     }
     out = {"meta": meta, "result": None, "instance": None}
@@ -177,6 +182,25 @@ def results_tables(valid_runs, title: str) -> list[str]:
             lines += ["No single-agent column: one agent's valid vote counts as agreement 1.0 by "
                       "definition, so it is not a comparison.", ""]
     return lines
+
+
+def compute_table(metrics) -> list[str]:
+    """report.md section: run time per GPU type, N and removal level (minutes, GPU-hours)."""
+    m = metrics.assign(gpu=metrics["gpu"].fillna("none (mock or CPU)"),
+                       graph=["intact" if mode == "none" else f"{mode} {100 * frac:g} %"
+                              for mode, frac in zip(metrics["removal_mode"],
+                                                    metrics["removal_fraction"], strict=True)])
+    rows = [[gpu, str(int(n)), graph, str(len(g)), f"{g['wall_clock_s'].mean() / 60:.1f}",
+             f"{g['wall_clock_s'].sum() / 3600:.1f}"]
+            for (gpu, n, graph), g in m.groupby(["gpu", "n", "graph"], sort=True)]
+    hours = m.groupby("gpu")["wall_clock_s"].sum() / 3600
+    total = ", ".join(f"{gpu} {h:.1f}" for gpu, h in hours.items())
+    return ["## Compute (run time per GPU type)", "",
+            *_md_table(["GPU", "N", "graph", "runs", "minutes per run", "GPU-hours"], rows), "",
+            f"GPU-hours of model time: {total}. The scores do not depend on speed (a fixed "
+            "number of rounds, greedy decoding, no time limit inside a run), so runs on "
+            "different GPU types are pooled; seconds are only comparable within one GPU type, "
+            "so costs across conditions are compared in tokens.", ""]
 
 
 def robustness_tables(both, task: str, n: int, title: str) -> list[str]:
@@ -299,6 +323,8 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
                 continue
             baseline = {}
             for task, column in BASELINE_COLUMN.items():
+                if task == "consensus":  # one agent's vote agrees with itself: no comparison line
+                    continue
                 col = f"baseline_{column}"
                 rows = sub[sub["task"] == task]
                 if col in rows and rows[col].notna().any():
@@ -344,6 +370,7 @@ def write_report(roots: list[Path], out: Path, include_archived: bool = False,
         lines += [f"Scientifically valid: {len(valid)} of {len(metrics)} finished runs. Valid "
                   f"agent replies per run: mean {rate.mean():.3f}, lowest {rate.min():.3f}. "
                   f"Messages dropped: {int(metrics['messages_dropped'].fillna(0).sum())}.", ""]
+        lines += compute_table(metrics)
         if results_md:
             lines += ["## Results (mean ± sd over seeds, runs in brackets)", "",
                       "Figures: `fig_scaling_*` (headline scores), `fig_process_*` and "

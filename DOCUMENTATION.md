@@ -167,9 +167,12 @@ row per finished run: scores, tokens, validity, baseline, model, prompt version)
 readout, fidelity over all agents, unanimity, all 7 values delivered vs. the sum correct),
 `fig_robustness_*` once runs with removed agents exist, and `regression_*.txt` (does topology
 still matter once each run's graph structure, from its `graph.json`, is controlled for?).
-`report.md` lists validity and every score as a table (N down, topologies across,
-mean ± sd over seeds). Different models, prompt versions and evidence types (mock, local,
-Explorer, legacy) are never pooled.
+`report.md` lists validity, run time per GPU type, and every score as a table (N down,
+topologies across, mean ± sd over seeds). The scores do not depend on GPU speed (a fixed
+number of rounds, greedy decoding, no time limit inside a run), so runs on L40S and H200 are
+pooled. Seconds are only compared within one GPU type, and costs across conditions are
+compared in tokens. Each run's GPU is in `metrics.csv` (`gpu`). Different models, prompt
+versions and evidence types (mock, local, Explorer, legacy) are never pooled.
 
 ### 2.6 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
 
@@ -278,6 +281,10 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | Dec 3, 00:00 | All partitions the account can use checked (read-only `sacctmgr`, `sinfo`, `scontrol`); see below the table | the only free GPU that suits the study outside `sharing`: one H200 in `gpu-short` |
 | Dec 3, 00:02 | **Job 12354651** `nm-robust-h200` (your approval): `gpu-short`, 1×H200, 2 h, `CONFIG=../configs/robustness_s012_interleaved.yaml`, `BATCH_SIZE=16`, no `RESUBMIT`. The config (new; copied to Explorer with `scp`, the checkout itself unchanged) lists the same 60 runs as `robustness_s012.yaml` in seed → removal → topology order, so whatever the H200 finishes covers all five topologies about equally and the GPU type does not line up with topology. The L40S chains skip the runs it finishes (same experiment ids; a run is locked while a job works on it) | started 00:36 on d4054; the first run (aggregation, ER, 10 % random removal, 101 agents) took 8.9 min, against about 21–22 min for a 112-agent aggregation run on the L40S, so the H200 is about 2.4× faster |
 | Dec 3, 00:52 | Two bounded H200 chains (your approval to run the remaining blocks on the H200 too), both `gpu-short`, 1×H200, 2 h, `BATCH_SIZE=16`, `RESUBMIT=2` (at most 2 follow-ups each; a chain stops by itself when its runs are done). **12355741** `nm-n112-h200`: `CONFIG=n112_s012_interleaved.yaml,robustness_s012_interleaved.yaml` (new config: the same 45 runs as `n112_s012.yaml`, seed → task → topology order). **12355742** `nm-robust-h200`: robustness, `afterany` on 12354651. A test (`sbatch --test-only`) predicted a start about 35 h later in `gpu`, against about 4 h in `gpu-short`, so `gpu` is not used | both pending; the A100 pair 12334899 → 12337005 stays queued |
+| Dec 3, 01:12 | **Core block complete**: 180/180 runs, all on the L40S (15.6 GPU-hours) | all scientifically valid; valid replies per run: mean 0.997, lowest 0.943; no message dropped |
+| Dec 3, 01:13 | **Job 12356406** backup (CPU, `-t 02:00:00`), after 12351176 reached its 2-hour limit at 00:22 with 1015 of 1027 files copied | — |
+| Dec 3, 01:22 | A100 jobs **12334899** and **12337005** cancelled (your decision): they had waited since 14:00 on Dec 2 without starting, they would take one of the 2 `gpu-short` places that the H200 jobs use, and the H200 is faster | never started; nothing lost |
+| Dec 3, 01:40 | Results copied to the PC; `neuromesh report` on the 180 core runs → `results/report-core/` (results in `EXPLANATION.md` §12.1) | — |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`

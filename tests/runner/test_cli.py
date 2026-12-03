@@ -180,6 +180,12 @@ def test_report_secondary_scores_robustness_tables_and_regression(tmp_path):
     assert "**Aggregation: All 7 values at the readout** (`values_complete`)" in report
     assert "| N | ER | WS | single agent |" in report
     assert "| intact |" in report and "| random 20 % |" in report and "| targeted 20 % |" in report
+    # run time only per GPU type (the mock records none), never averaged per condition
+    assert "## Compute (run time per GPU type)" in report
+    assert "| none (mock or CPU) | 14 | random 20 % | 4 |" in report  # ER + WS, seeds 0-1
+    assert "gpu" in metrics and metrics["gpu"].isna().all()
+    summary = pd.read_csv(out / "summary.csv")
+    assert "wall_clock_s" not in set(summary["metric"])
 
 
 def test_report_keeps_teammates_copies_of_one_condition_apart(tmp_path):
