@@ -147,7 +147,9 @@ RESUBMIT=12 MODEL=qwen8 CONFIG=../configs/core.yaml SHARD=1/2 BATCH_SIZE=16 \
 A job only submits the next one when that is clearly safe: it was not cancelled, Python did not
 fail, work is left, the job made progress, and no next job is waiting already. Otherwise it
 writes `resubmit: the chain ends here: <reason>` in its log. `scancel` on the running or waiting
-job stops the chain. Tested locally with fake Slurm commands (22 tests); *not yet run on Explorer.*
+job stops the chain. Tested locally with fake Slurm commands (22 tests) and on Explorer with a
+CPU job and the mock model (jobs 12344702 → 12344741, Dec 2): a job can submit its follow-up
+from the compute node. The Qwen3-8B study chains use it since Dec 2, 19:05.
 
 ### 2.5 `neuromesh report` — tables and figures (on a computer with pandas)
 
@@ -256,6 +258,11 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | 14:43, 15:00 | First study jobs 12334897 and 12335248 COMPLETED (~42 min each): 10 experiments each, plus one experiment each checkpointed on Slurm's warning signal; follow-up 12334898 resumed `fact_propagation_er_n056` from 552/560 logged turns and completed it | resume across jobs verified |
 | ~14:20, ~15:15 | Follow-up jobs (all `afterok`, L40S ones with `--exclude=d4046`): **12335366** (core shard 1, after 12335248); then **12337003** (after 12334898), **12337004** (after 12335366), **12337005** (A100, after 12334899) | at 15:17: 12334898 and 12335366 running, 12334899 waiting for an A100 |
 | ~15:30 | **Study design finalised** (your decision): seeds 0–2 only, robustness at 10 % and 30 % removal (random and targeted), 20 % skipped: 180 + 45 + 60 = **285 runs**. `configs/core_s34.yaml` deleted; `configs/robustness_s012.yaml` now 60 runs | see `hpc/README.md` §12b |
+| 16:25, 16:48 | 12337003 and 12337004 COMPLETED; from 16:48 nothing was queued on `sharing` (the chains had run out) | core 60/180 at 17:53, all valid |
+| 17:55 | Core chains resubmitted with the full 1-hour limit (`-t 01:00:00`, `--exclude=d4046`): **12342900 → 12342901** (shard 1), **12342902 → 12342903** (shard 2) | first two COMPLETED at 18:58 (57 min each, 20 experiments) |
+| 18:59 | Plain follow-ups 12344351, 12344352 | cancelled at 19:05 before starting (replaced, see below) |
+| 19:04 | `git pull` to `1ea10fe` (several configs per run, opt-in `RESUBMIT`). CPU test on `short` with the mock model, **12344702** (`RESUBMIT=1`): ran 1 of 2 experiments and submitted its own follow-up **12344741** from the compute node, which ran without resubmitting | self-continuing chains work on Explorer |
+| 19:05 | **Self-continuing study chains** (your approval): **12344727** `nm-study-1` after 12342901 and **12344728** `nm-study-2` after 12342903, `RESUBMIT=24`, `CONFIG=core.yaml,n112_s012.yaml,robustness_s012.yaml`, `SHARD=1/2` and `2/2`, `BATCH_SIZE=16`, 1 h, `--exclude=d4046`. Each job submits its own next job (at most 24 per chain) through all three blocks | 83/285 completed at 19:05 (core 83/180); shard 1: 100 left, shard 2: 102 left |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`

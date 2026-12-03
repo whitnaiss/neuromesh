@@ -142,7 +142,7 @@ MODEL=qwen8 TASK=<task> TOPOLOGY=<topology> N_AGENTS=<N> ROUNDS=10 SEED=<seed> s
 | `REMOVAL` | `random:0.1`, `random:0.2`, `random:0.3`, `targeted:0.1` … `targeted:0.3` (the study uses 0.1 and 0.3) | none |
 | `CONFIG` | a manifest, e.g. `../configs/core.yaml` (instead of TASK/TOPOLOGY), or several in order separated by commas (`a.yaml,b.yaml`; each experiment once) | — |
 | `SHARD` | with CONFIG: `I/K` runs every K-th experiment starting at I | — |
-| `LIMIT` | with CONFIG: run at most this many experiments in this job | — |
+| `LIMIT` | with CONFIG: use only the first N experiments of the list (finished ones count too), for quick tests; not useful in a chain | — |
 | `RESUBMIT` | `k`: when the job ends it may submit one follow-up job, at most `k` in all (self-continuing chain, §6) | `0` (off) |
 | `RESUBMIT_ARGS` | sbatch options for the follow-ups, e.g. `-t 01:00:00 --exclude=d4046` (`submit_chain.sh` sets it) | — |
 | `RESUBMIT_MIN_RUN_S` | a follow-up also needs progress: fewer unfinished experiments, or at least this many seconds of running | `1200` |
