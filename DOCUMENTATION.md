@@ -183,6 +183,11 @@ readout agent needs to reach all 7 values, mean over those that can). `report.md
 for the runs with removed agents, next to the scores: a low score under a low limit means the
 graph fell apart; a low score under a high limit means the values got lost on the way.
 
+To compare two copies of the same experiments (for example run on two GPU types):
+`python scripts/compare_runs.py <first results dir> <second results dir>` prints, per
+experiment, whether graph, task and identity are the same, both sets of scores, and how many
+agent replies are identical (read-only, standard library only).
+
 ### 2.6 `sbatch backup_to_drive.sbatch` — copy everything to Google Drive
 
 ```bash
@@ -310,6 +315,7 @@ purpose, run again), `failed` (an error; run again to resume), `running`, `pendi
 | Dec 3, 10:34 | Job 12365083 COMPLETED after 1 h 33 min | `rclone check`: **0 differences, 2361 matching results files** on the Drive; Google's per-minute request limit stopped the first attempt, and the second attempt succeeded. The Slurm queue is empty |
 | Dec 3, 11:45 | GPU check (your approval): **12367735** (`nm-gpucheck-1`, seeds 0 and 2) and **12367736** (`nm-gpucheck-2`, seed 1), `sharing`, L40S, `-t 01:00:00`, `RESUBMIT=1`, `BATCH_SIZE=16`: the three BA runs with 10 % targeted removal, which all ran on an H200, again on an L40S. `configs/gpu_check_ba_targeted10.yaml` (same settings and experiment ids as the study) was copied into the new folder `results/gpu-check/` on Explorer, which also receives the runs (`RESULTS_DIR`), so the study results and the checkout are not touched. A dry run on the login node listed the runs; a second one was killed by the login node (code 137), which the job itself did not need | both started 11:46 on d4042 |
 | Dec 3, 11:50 | Results copied to the PC (`rsync`; the first try was cut off by the login node after 137 MB and resumed); `neuromesh report` on all 285 runs → `results/report-study/`, now with the runs per GPU type and topology and, for aggregation, what each run's graph still allows (results in `EXPLANATION.md` §12.2–12.4) | — |
+| Dec 3, 12:15 | GPU check done: **12367735** (28.5 min, 2 runs) and **12367736** (13.3 min, 1 run) COMPLETED; both chains ended by themselves ("nothing left to run"). The 3 runs were copied to the PC (`results/gpu-check/`) and compared with the H200 runs (`scripts/compare_runs.py`): same graph, task instance and experiment identity; in round 1 (identical prompts) 17–31 % of the replies differed, only in the wording of the messages; the runs then took different paths. Readout agents with all 7 values, H200 → L40S: 0.33 → 0.13, 0.07 → 0.13, 0.21 → 0.29 (mean 0.20 → 0.18). The GPU type adds noise like another seed, not a bias (`EXPLANATION.md` §12.4) | the queue is empty |
 
 `setup.sbatch` was not run; `.runtime/env`, the model weights and the Hugging Face cache were not
 changed. A brief Slurm configuration error on one login node made one `scancel` and one `sbatch`

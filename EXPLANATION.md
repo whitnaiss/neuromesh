@@ -611,14 +611,34 @@ Yeo-SBM:
 | 112 agents, robustness (L40S / H200) | 8 / 4 | 7 / 5 | 2 / 10 | 1 / 11 | 1 / 11 |
 
 Both GPU types run the same model files at the same precision with the same software; the GPU
-only changes rounding in the last digits, which can change a reply where two words are almost
-equally likely (as batching does, `hpc/README.md`), so a run need not come out word for word the
-same on the other GPU, but nothing makes one GPU better or worse at the games. The core block
-(L40S only) shows the same shape effects as the 112-agent block.
+only changes rounding in the last digits. That is enough to change the wording of some replies
+(as batching does, `hpc/README.md`), so a run does not come out word for word the same on the
+other GPU, but nothing makes one GPU better or worse at the games. The core block (L40S only)
+shows the same shape effects as the 112-agent block.
 
 **The check (Dec 3).** The three BA runs with 10 % best-connected first (all three ran on an
-H200) again on the L40S, into a separate folder (`results/gpu-check/` on Explorer;
-`configs/gpu_check_ba_targeted10.yaml`): result below once the runs finish.
+H200) were run again on an L40S, into a separate folder (`results/gpu-check/`;
+`configs/gpu_check_ba_targeted10.yaml`). Graphs, roles, values and settings were identical (the
+same files, the same experiment identity). The replies were not: already in round 1, where every
+prompt is identical, 17–31 % of the replies differed, all 70 of them only in the wording of the
+message ("I will share it with my neighbours" against "I will share all values I know with my
+neighbours in each round"), never in what the agent knew (`scripts/compare_runs.py`). The neighbours
+then read different messages, so the runs took different paths (in round 10 only 15–30 of 101
+replies were the same). The scores ended up in the same place:
+
+| Seed | All 7 values at the readout, H200 → L40S | Share of the 7 values right, H200 → L40S |
+| --- | --- | --- |
+| 0 | 0.33 → 0.13 | 0.61 → 0.59 |
+| 1 | 0.07 → 0.13 | 0.43 → 0.48 |
+| 2 | 0.21 → 0.29 | 0.48 → 0.48 |
+| mean | 0.20 → 0.18 | 0.51 → 0.52 |
+
+The collapse of BA under hub removal (0.98 intact) is the same on both GPUs. A run on the other
+GPU differs from its twin about as much as one seed differs from another (sd 0.13 over seeds),
+and in no fixed direction. So in this check the GPU type adds noise, like another seed, not a
+bias: the comparisons between shapes stand, and with three seeds per condition small differences
+stay out of reach (as in §12.1). One condition and three runs; we did not rerun on the same GPU,
+so part of this variation may come with any rerun, not only with a different GPU.
 
 ### 12.5 Explorer, Qwen3-8B (the study model), 7 agents, ER network, seed 0 (first check, Dec 2)
 
@@ -683,7 +703,8 @@ are removed.
   slightly changes what "random" means.
 * **Removing agents was tested on the aggregation game only** (112 agents, 10 % and 30 %).
 * **In the two big blocks the GPU type partly lines up with the shape** (most Modular and Yeo-SBM
-  runs on an H200, almost all ER, WS and BA runs on an L40S; §12.4).
+  runs on an H200, almost all ER, WS and BA runs on an L40S). A check of three runs found that
+  the GPU changes the wording of replies and adds noise like another seed, not a bias (§12.4).
 
 ---
 
@@ -698,7 +719,8 @@ continued across two jobs, and the start of the Qwen3-8B study.
    H200 jobs; the A100 jobs were cancelled after waiting more than 11 hours). Results: §12.1–12.3.
 2. ~~Back up the results to Google Drive.~~ Done on Dec 3, 10:34: all 285 runs on the Drive
    (`gdrive:neuromesh/explorer/`), checked file by file (0 differences).
-3. Check that the GPU type does not matter (§12.4): three H200 runs again on the L40S (Dec 3).
+3. ~~Check that the GPU type does not matter.~~ Done on Dec 3 (§12.4): three H200 runs again on
+   the L40S; different wording, the same scores.
 4. ~~Tables, confidence intervals and figures for the report.~~ Done: `results/report-study/`
    (`neuromesh report` on all 285 runs), including what each damaged graph still allows.
 5. If time allows: the same runs with Qwen3-4B, and DeepSeek-R1-Distill-8B (slower, because it
