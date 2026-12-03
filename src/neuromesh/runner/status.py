@@ -48,15 +48,21 @@ def experiment_status(exp_dir: Path) -> dict:
     summary = read_json(exp_dir / "summary.json") or {}
     checkpoint = read_json(exp_dir / "checkpoint.json") or {}
     status = _state(exp_dir, summary, checkpoint)
-    try:
-        calls, _ = read_jsonl(exp_dir / "calls.jsonl")
-    except Exception:  # noqa: BLE001 - listing must never crash on a bad file
-        calls = []
+    check = summary.get("validity") or {}
+    if status in ("completed", "invalid_output") and "agent_turns" in check:
+        # finished: the summary already holds the counts, so the call log is not read
+        # (reading every calls.jsonl got the listing killed on a busy login node)
+        logged, valid = check["agent_turns"], check.get("valid_turns", 0)
+    else:
+        try:
+            calls, _ = read_jsonl(exp_dir / "calls.jsonl")
+        except Exception:  # noqa: BLE001 - listing must never crash on a bad file
+            calls = []
+        logged, valid = len(calls), sum(1 for c in calls if c.get("parse_ok"))
     spec = config.get("spec") or {}
     total = checkpoint.get("calls_total") or summary.get("calls_total")
     if total is None and summary.get("validity"):
         total = summary["validity"]["agent_turns"]
-    valid = sum(1 for c in calls if c.get("parse_ok"))
     return {
         "exp_id": config.get("exp_id", exp_dir.name), "dir": str(exp_dir),
         "archived": ".archived-" in exp_dir.name, "status": status,
@@ -65,8 +71,8 @@ def experiment_status(exp_dir: Path) -> dict:
         "seed": spec.get("seed"), "rounds_total": spec.get("rounds"),
         "rounds_completed": summary.get("rounds_completed",
                                         checkpoint.get("rounds_completed", 0)),
-        "turns_logged": len(calls), "turns_total": total,
-        "valid_turn_rate": round(valid / len(calls), 3) if calls else None,
+        "turns_logged": logged, "turns_total": total,
+        "valid_turn_rate": round(valid / logged, 3) if logged else None,
         "primary_metric": summary.get("primary_metric"),
         "primary_score": summary.get("primary_score"),
         "scientifically_valid": summary.get("scientifically_valid"),

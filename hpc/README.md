@@ -103,8 +103,9 @@ It never changes `.runtime/env`. It uses `module load anaconda3/2024.06` and kee
 | `[INFO] cuda: not checked outside a Slurm job` | normal on a login node: importing torch there gets the process killed; every GPU job checks the GPU at start |
 
 Login nodes kill heavy processes. `./nm status`, `./nm show-prompt` and `./nm check-env` are light
-and fine there (if one is ever `Killed`, simply run it again). Anything that loads a model belongs in
-a job.
+and fine there (`status` reads a finished run's `summary.json`, not its call log; if a command is
+ever `Killed`, simply run it again). Anything that loads a model belongs in a job; the report
+(tables and figures) runs on your own computer (§10, "Tables and figures").
 
 **If your paths differ** (e.g. a teammate's environment or weights live elsewhere), point at them
 instead of reinstalling, if you can read them:

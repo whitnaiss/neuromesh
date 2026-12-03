@@ -185,6 +185,23 @@ def test_manifest_deadline_then_resume(tmp_path, capsys):
     assert "total: completed=3" in capsys.readouterr().out
 
 
+def test_status_of_finished_runs_reads_only_the_summary(tmp_path, monkeypatch):
+    from neuromesh.runner import status
+
+    assert main([*ONE, "--results-dir", str(tmp_path)]) == 0
+    d = exp_dir(tmp_path)
+    calls, _ = read_jsonl(d / "calls.jsonl")
+    row = status.experiment_status(d)
+    assert row["status"] == "completed" and row["turns_logged"] == len(calls) == 14 * 8
+    assert row["valid_turn_rate"] == round(sum(c["parse_ok"] for c in calls) / len(calls), 3)
+
+    def no_logs(*args, **kwargs):
+        raise AssertionError("a finished run's calls.jsonl must not be read for a listing")
+
+    monkeypatch.setattr(status, "read_jsonl", no_logs)
+    assert status.experiment_status(d) == row
+
+
 def test_show_prompt_rebuilds_the_logged_prompt(tmp_path, capsys):
     main([*ONE, "--results-dir", str(tmp_path)])
     capsys.readouterr()
