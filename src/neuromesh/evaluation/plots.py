@@ -1,4 +1,8 @@
-"""Figure functions (matplotlib, headless). Each returns the saved path."""
+"""Figure functions (matplotlib, headless). Each returns the saved path.
+
+Figures are sized for a 6.5-inch report column and saved as 300-dpi PNG; pass
+``pdf=True`` to also write a vector PDF next to it (used for the final report).
+"""
 
 from __future__ import annotations
 
@@ -18,27 +22,32 @@ TOPOLOGY_COLOR = {"er": "#1f4e9c", "ws": "#b8860b", "ba": "#1b7a3d", "modular": 
 BOUNDED_METRICS = {"readout_fidelity", "network_fidelity", "readout_complete", "distortion_rate",
                    "agreement_ratio", "consensus_reached", "valid_vote_rate", "exact_accuracy",
                    "partial_accuracy", "sum_accuracy", "values_complete"}
+#: Cost metrics that span orders of magnitude; drawn on a log axis.
+LOG_METRICS = {"total_tokens", "prompt_tokens", "completion_tokens", "max_context_tokens",
+               "wall_clock_s", "tokens_per_agent"}
 TASK_LABEL = {"fact_propagation": "Fact Propagation", "consensus": "Consensus",
               "aggregation": "Distributed Aggregation"}
 
 
-def _finish(fig, path: str | Path, layout: bool = True) -> Path:
+def _finish(fig, path: str | Path, layout: bool = True, pdf: bool = False) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if layout:
         fig.tight_layout()
-    fig.savefig(path, dpi=200)
+    fig.savefig(path, dpi=300)
+    if pdf:
+        fig.savefig(path.with_suffix(".pdf"))
     plt.close(fig)
     return path
 
 
-def _legend_and_finish(fig, axes, path: str | Path) -> Path:
+def _legend_and_finish(fig, axes, path: str | Path, pdf: bool = False) -> Path:
     handles, labels = axes[0][0].get_legend_handles_labels()
     if handles:  # one shared legend to the right of the panels, never over the data
         fig.legend(handles, labels, fontsize=7, frameon=False, loc="center right")
         fig.tight_layout(rect=(0, 0, 1 - 1.1 / fig.get_size_inches()[0], 1))  # 1.1 in legend
-        return _finish(fig, path, layout=False)
-    return _finish(fig, path)
+        return _finish(fig, path, layout=False, pdf=pdf)
+    return _finish(fig, path, pdf=pdf)
 
 
 def plot_metric_vs_n(
@@ -46,6 +55,7 @@ def plot_metric_vs_n(
     panels: list[tuple[str, str, str]],
     path: str | Path,
     baseline: dict | None = None,
+    pdf: bool = False,
 ) -> Path:
     """One panel per (task, metric, y-label): mean +/- 95% CI against N, one line per topology.
 
@@ -71,6 +81,8 @@ def plot_metric_vs_n(
             ax.axhline(line, color="black", ls="--", lw=1, label="Single agent")
         if metric in BOUNDED_METRICS:
             ax.set_ylim(-0.02, 1.05)
+        elif metric in LOG_METRICS and (sub["mean"] > 0).all() and not sub.empty:
+            ax.set_yscale("log")
         ax.set_xscale("log", base=2)
         ns = sorted(sub["n"].unique())
         ax.set_xticks(ns, [str(int(n)) for n in ns])
@@ -78,11 +90,12 @@ def plot_metric_vs_n(
         ax.set_ylabel(ylabel)
         ax.set_title(TASK_LABEL.get(task, task), fontsize=10)
         ax.grid(alpha=0.3)
-    return _legend_and_finish(fig, axes, path)
+    return _legend_and_finish(fig, axes, path, pdf=pdf)
 
 
 def plot_metric_vs_removal(
-    summary: pd.DataFrame, panels: list[tuple[str, str, str]], path: str | Path, title: str = ""
+    summary: pd.DataFrame, panels: list[tuple[str, str, str]], path: str | Path, title: str = "",
+    pdf: bool = False,
 ) -> Path:
     """One panel per (removal mode, metric, y-label): mean +/- 95% CI against the share of
     agents removed, one line per topology.
@@ -113,11 +126,12 @@ def plot_metric_vs_removal(
         if title:
             ax.set_title(title, fontsize=10)
         ax.grid(alpha=0.3)
-    return _legend_and_finish(fig, axes, path)
+    return _legend_and_finish(fig, axes, path, pdf=pdf)
 
 
 def plot_fidelity_vs_hop(
-    hop_long: pd.DataFrame, path: str | Path, title: str = "", min_runs: int = 3
+    hop_long: pd.DataFrame, path: str | Path, title: str = "", min_runs: int = 3,
+    pdf: bool = False,
 ) -> Path:
     """Mean fidelity against hop distance from the input agents, one line per topology.
 
@@ -141,10 +155,10 @@ def plot_fidelity_vs_hop(
     ax.grid(alpha=0.3)
     if ax.get_legend_handles_labels()[0]:
         ax.legend(fontsize=7, frameon=False)
-    return _finish(fig, path)
+    return _finish(fig, path, pdf=pdf)
 
 
-def plot_baseline_vs_network(rows: pd.DataFrame, path: str | Path) -> Path:
+def plot_baseline_vs_network(rows: pd.DataFrame, path: str | Path, pdf: bool = False) -> Path:
     """Grouped bars: ``rows`` has ``label, system, score`` (system = baseline or a topology)."""
     fig, ax = plt.subplots(figsize=(5.2, 3.2))
     labels = list(dict.fromkeys(rows["label"]))
@@ -159,6 +173,6 @@ def plot_baseline_vs_network(rows: pd.DataFrame, path: str | Path) -> Path:
                   fontsize=8)
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("Score")
-    ax.legend(fontsize=7, frameon=False, ncol=2)
+    ax.legend(fontsize=7, frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.12))
     ax.grid(axis="y", alpha=0.3)
-    return _finish(fig, path)
+    return _finish(fig, path, pdf=pdf)

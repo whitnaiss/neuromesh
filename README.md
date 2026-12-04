@@ -10,12 +10,15 @@ Barabási–Albert, modular, Yeo-based SBM) affect information propagation, cons
 cross-network integration, robustness and cost in networks of open-source LLM agents whose
 roles follow the Yeo 7-network brain parcellation.
 
-> **Status (Dec 2):** the full pipeline is implemented and tested on branch
-> `feat/complete-neuromesh-pipeline`: graphs and roles (Track A), tasks, baseline and evaluation
-> (Track C), the synchronous round engine and model backends (Track B), and the resumable experiment
-> runner with Explorer job scripts (Track D). **New here? Read [`EXPLANATION.md`](EXPLANATION.md)** (the project as a story); then [`DOCUMENTATION.md`](DOCUMENTATION.md)
-> (how the commands work, what has been run); full Explorer guide: [`hpc/README.md`](hpc/README.md).
-> What was changed and why: [`docs/pipeline_audit.md`](docs/pipeline_audit.md).
+> **Status (Dec 4):** the full pipeline is implemented and tested: graphs, roles and node removal
+> (Track A); tasks, the single-agent baseline, evaluation and the report analysis (Track C); the
+> synchronous round engine and model backends (Track B); and the resumable experiment runner with
+> Explorer job scripts (Track D). `hpc/` also holds a standalone neighbour-only consensus prototype
+> on Qwen3-8B. The Qwen3-8B study (285 runs) is complete.
+> **New here? Read [`EXPLANATION.md`](EXPLANATION.md)** (the project as a story); then
+> [`DOCUMENTATION.md`](DOCUMENTATION.md) (how the commands work, what has been run); full Explorer
+> guide: [`hpc/README.md`](hpc/README.md). What was changed and why:
+> [`docs/pipeline_audit.md`](docs/pipeline_audit.md).
 
 ## Setup
 
@@ -79,6 +82,14 @@ covariate regression and figures in about 15 s):
 
 ```bash
 python -m neuromesh.evaluation.pilot --out results/pilot_reference
+```
+
+**Core analysis** for the report (summary tables with 95% CIs, regressions, four figures as PNG + PDF):
+
+```bash
+python -m neuromesh.evaluation.analysis --runs results/runs.parquet --calls results/calls.parquet \
+    --baseline results/baseline_n14/baseline.csv --out results/analysis
+python -m neuromesh.evaluation.prototype hpc/results/* --out results/prototype_scores.csv
 ```
 
 Task definitions, agent state fields, metrics and the log format are in [docs/track_c.md](docs/track_c.md).

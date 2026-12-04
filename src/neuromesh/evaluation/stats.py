@@ -111,6 +111,9 @@ def covariate_regression(
             dropped.append(col)
     X = design[keep].to_numpy(dtype=float)
     y = data[outcome].to_numpy(dtype=float)
+    if np.ptp(y) == 0:
+        raise ValueError(f"outcome {outcome!r} is constant ({y[0]:g}) in every run; "
+                         "nothing to explain")
     n, k = X.shape
     if n <= k:
         raise ValueError(f"need more observations than parameters (n={n}, k={k})")

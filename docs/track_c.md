@@ -69,3 +69,66 @@ python -m neuromesh.baseline --base-url http://localhost:11434 --ollama --model 
 route ignores `/no_think` and can spend the whole token budget on hidden reasoning). Without it,
 any OpenAI-compatible endpoint works (vLLM, hosted APIs). The stand-in HTTP client in
 `baseline/http_client.py` should be replaced by Track B's client once it lands.
+
+**On Explorer, same model as the network runs.** `--local qwen8` loads Track D's in-process
+`LocalLLM` from `hpc/model_pipeline.py` (Qwen3 thinking off, greedy decoding), so baseline and
+network share model, chat template and decoding settings. Run it inside a GPU allocation, with the
+package installed in the `hpc` environment (`pip install -e .` from the repository root):
+
+```bash
+srun -p sharing --gres=gpu:l40s:1 --mem=16G -t 00:30:00 \
+    hpc/.runtime/env/bin/python -m neuromesh.baseline --local qwen8 --hpc-dir hpc \
+    --seeds 0 1 2 3 4 --n 14 --out results/baseline_explorer
+```
+
+**Aggregation difficulty.** `--agg-low/--agg-high` set the range of the secret values (default
+10–99). The first baseline showed recall is easy and the sum is the failure mode (sum correct
+5/10, values correct 9/10), so the headline aggregation metric is `values_complete`; rerunning
+with `--agg-low 100 --agg-high 999` measures how much harder 3-digit sums are.
+
+## 5. Core analysis for the final report (`neuromesh.evaluation.analysis`)
+
+One command turns the experiment logs into every table and figure Track C owns:
+
+```bash
+python -m neuromesh.evaluation.analysis --runs results/runs.parquet --calls results/calls.parquet \
+    --baseline results/baseline_n14/baseline.csv results/baseline_n112/baseline.csv \
+    --out results/analysis
+```
+
+(`--metrics FILE` instead of `--runs/--calls` reads precomputed per-run metrics.) It attaches
+Track A's structural covariates by regenerating each run's graph, writes `summary.csv` (mean,
+95% CI per task x topology x N), runs topology-only and covariate regressions for each headline
+metric (N >= 14; constant outcomes are reported, not fitted), and draws four figures as 300-dpi
+PNG + vector PDF:
+
+| File | Content |
+| --- | --- |
+| `fig1_scaling` | headline metric vs N per topology, single-agent baseline dashed |
+| `fig2_fidelity_vs_hop` | fact fidelity vs hop distance at the largest N |
+| `fig3_cost` | total tokens, max per-agent context, wall-clock time vs N (log scale) |
+| `fig4_baseline_vs_network` | headline metrics at the largest N, network vs baseline |
+
+Headline metrics: `readout_fidelity`, `agreement_ratio`, `values_complete`.
+`analysis_summary.md` collects the numbers the report quotes. Runs with node removal are left to
+Track A's robustness analysis.
+
+## 6. Scoring the Explorer prototype (`neuromesh.evaluation.prototype`)
+
+Track D's `hpc/prototype_network.py` writes one folder per job (`config.json`, `calls.jsonl`,
+`rounds.jsonl`, `summary.json`). The adapter converts it to `RunResult`/`TaskInstance` and scores
+it with the same Consensus scorer and cost metrics as the main pipeline:
+
+```bash
+python -m neuromesh.evaluation.prototype hpc/results/* --out results/prototype_scores.csv
+```
+
+As in the prototype, an agent whose reply fails to parse keeps its previous vote; the failure is
+counted in `parse_error_rate`. A test runs the prototype in mock mode and checks that our
+agreement equals the prototype's own `summary.json`.
+
+## 7. Tests and coverage
+
+Track C tests: `tests/tasks/`, `tests/baseline/`, `tests/evaluation/`, with hand-built fixtures in
+`tests/fixtures/transcripts/` and `tests/fixtures/prototype/`. Line coverage of `tasks/`,
+`baseline/` and `evaluation/` is 97% (1,362 of 1,404 executable lines, Dec 1).
