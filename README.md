@@ -10,11 +10,15 @@ Barabási–Albert, modular, Yeo-based SBM) affect information propagation, cons
 cross-network integration, robustness and cost in networks of open-source LLM agents whose
 roles follow the Yeo 7-network brain parcellation.
 
-> **Status (Dec 1):** graphs, roles and node removal (Track A) and tasks, single-agent baseline,
-> evaluation and report analysis (Track C) are implemented and tested. `hpc/` holds Track D's Explorer
-> scripts and a standalone neighbour-only consensus prototype on Qwen3-8B. The round engine (Track B)
-> and the experiment runner (Track D) are in progress; until they land, `neuromesh run` supports
-> `--dry-run` only.
+> **Status (Dec 4):** the full pipeline is implemented and tested: graphs, roles and node removal
+> (Track A); tasks, the single-agent baseline, evaluation and the report analysis (Track C); the
+> synchronous round engine and model backends (Track B); and the resumable experiment runner with
+> Explorer job scripts (Track D). `hpc/` also holds a standalone neighbour-only consensus prototype
+> on Qwen3-8B. The Qwen3-8B study (285 runs) is complete.
+> **New here? Read [`EXPLANATION.md`](EXPLANATION.md)** (the project as a story); then
+> [`DOCUMENTATION.md`](DOCUMENTATION.md) (how the commands work, what has been run); full Explorer
+> guide: [`hpc/README.md`](hpc/README.md). What was changed and why:
+> [`docs/pipeline_audit.md`](docs/pipeline_audit.md).
 
 ## Setup
 
@@ -27,6 +31,27 @@ neuromesh run configs/pilot.yaml --dry-run
 ```
 
 ## Usage
+
+**Experiments** (any task × topology × size × seed; resumable; one folder per experiment in
+`results/<model>/<id>/`):
+
+```bash
+neuromesh run-one --model mock --task consensus --topology ws --n 14 --seed 0   # no GPU
+neuromesh run configs/mock_matrix.yaml                                         # all 75 conditions, mock
+neuromesh status results/                                                      # what is done, valid?
+neuromesh report results/ --out results/report                                 # tables and figures
+neuromesh dashboard results/ --out docs/dashboard/index.html                   # the study page: one interactive HTML file
+# on Explorer (from hpc/):
+MODEL=qwen8 TASK=consensus TOPOLOGY=er N_AGENTS=7 ROUNDS=10 SEED=0 sbatch run.sbatch
+```
+
+**Study page** (Qwen3-8B, 285 runs): [docs/dashboard/index.html](docs/dashboard/index.html), one
+interactive page that explains the experiment with a real run played round by round, then shows the
+five network shapes, every run and every result. Download it and open it in a browser; it works
+offline.
+
+Engine and protocol: [docs/track_b.md](docs/track_b.md). Runner, storage, statuses and resume:
+[docs/track_d.md](docs/track_d.md).
 
 **Tasks and evaluation without an LLM.** Build a graph, make a task instance, run the rule-based
 reference agents and score the run from its logs:
@@ -89,7 +114,8 @@ Track docs: [A](docs/track_a.md) · [B](docs/track_b.md) · [C](docs/track_c.md)
 
 - Mean degree 4 at every scale; N = 7 is a boundary case (topology comparisons from N = 14)
 - 10 synchronous rounds, 3-round history, 5 seeds (3 for the core sweep)
-- Outputs go to `results/` (git-ignored) as Parquet
+- Outputs go to `results/` (git-ignored) as JSON/JSONL per experiment; `neuromesh report` builds
+  the tables (CSV/JSONL in the Track C `runs`/`calls` format)
 
 ## Contributing
 

@@ -1,0 +1,17 @@
+#!/bin/bash
+# Run the neuromesh command line with this checkout's code and Explorer environment.
+# Works on a login node (status, show-prompt, check-env) and inside jobs.
+#   cd hpc
+#   ./nm status                         # every experiment in ../results and its status
+#   ./nm check-env --model qwen8        # packages, graph reproducibility, weights
+#   ./nm show-prompt ../results/qwen8/qwen8_consensus_er_n007_r10_s0 r03-n002
+# Same path overrides as run.sbatch (NEUROMESH_PYTHON, NEUROMESH_RUNTIME_DIR, NEUROMESH_PYDEPS).
+set -euo pipefail
+HPC_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "$HPC_DIR/.." && pwd)
+RUNTIME_DIR="${NEUROMESH_RUNTIME_DIR:-$HPC_DIR/.runtime}"
+PY="${NEUROMESH_PYTHON:-$RUNTIME_DIR/env/bin/python}"
+export PYTHONPATH="$REPO_ROOT/src:${NEUROMESH_PYDEPS:-$RUNTIME_DIR/pydeps}${PYTHONPATH:+:$PYTHONPATH}"
+export RESULTS_DIR="${RESULTS_DIR:-$REPO_ROOT/results}"
+export NEUROMESH_MODELS_DIR="${NEUROMESH_MODELS_DIR:-$HPC_DIR/models}"
+exec "$PY" -m neuromesh "$@"

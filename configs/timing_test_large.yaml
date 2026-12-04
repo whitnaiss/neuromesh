@@ -1,0 +1,10 @@
+# Explorer timing test at a larger size: Qwen3-8B, consensus on ER and BA (hubs), N = 56, seed 0.
+#   MODEL=qwen8 CONFIG=../configs/timing_test_large.yaml RESULTS_DIR=../results/timing/batch16 BATCH_SIZE=16 sbatch run.sbatch
+name: timing_test_large
+rounds: 10
+experiments:
+  - {task: consensus, topology: er, n: 56, seed: 0}
+  - {task: consensus, topology: ba, n: 56, seed: 0}
+llm:
+  backend: hf_local
+  model: qwen8

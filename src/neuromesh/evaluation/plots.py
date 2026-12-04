@@ -41,17 +41,27 @@ def _finish(fig, path: str | Path, layout: bool = True, pdf: bool = False) -> Pa
     return path
 
 
+def _legend_and_finish(fig, axes, path: str | Path, pdf: bool = False) -> Path:
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    if handles:  # one shared legend to the right of the panels, never over the data
+        fig.legend(handles, labels, fontsize=7, frameon=False, loc="center right")
+        fig.tight_layout(rect=(0, 0, 1 - 1.1 / fig.get_size_inches()[0], 1))  # 1.1 in legend
+        return _finish(fig, path, layout=False, pdf=pdf)
+    return _finish(fig, path, pdf=pdf)
+
+
 def plot_metric_vs_n(
     summary: pd.DataFrame,
     panels: list[tuple[str, str, str]],
     path: str | Path,
-    baseline: dict[str, float] | None = None,
+    baseline: dict | None = None,
     pdf: bool = False,
 ) -> Path:
     """One panel per (task, metric, y-label): mean +/- 95% CI against N, one line per topology.
 
     ``summary`` is the long table from :func:`neuromesh.evaluation.stats.summarize`.
-    ``baseline`` maps task -> single-agent score, drawn as a dashed line.
+    ``baseline`` maps ``(task, metric)``, or just ``task``, to a single-agent score, drawn as a
+    dashed line.
     """
     fig, axes = plt.subplots(1, len(panels), figsize=(4.2 * len(panels), 3.4), squeeze=False)
     for ax, (task, metric, ylabel) in zip(axes[0], panels, strict=True):
@@ -66,8 +76,9 @@ def plot_metric_vs_n(
             ax.errorbar(s["n"], s["mean"], yerr=[s["mean"] - lo, hi - s["mean"]],
                         label=TOPOLOGY_LABEL[topo], color=TOPOLOGY_COLOR[topo], marker="o",
                         ms=4, lw=1.5, capsize=2)
-        if baseline and task in baseline:
-            ax.axhline(baseline[task], color="black", ls="--", lw=1, label="Single agent")
+        line = (baseline or {}).get((task, metric), (baseline or {}).get(task))
+        if line is not None:
+            ax.axhline(line, color="black", ls="--", lw=1, label="Single agent")
         if metric in BOUNDED_METRICS:
             ax.set_ylim(-0.02, 1.05)
         elif metric in LOG_METRICS and (sub["mean"] > 0).all() and not sub.empty:
@@ -79,12 +90,43 @@ def plot_metric_vs_n(
         ax.set_ylabel(ylabel)
         ax.set_title(TASK_LABEL.get(task, task), fontsize=10)
         ax.grid(alpha=0.3)
-    handles, labels = axes[0][0].get_legend_handles_labels()
-    if handles:  # one shared legend to the right of the panels, never over the data
-        fig.legend(handles, labels, fontsize=7, frameon=False, loc="center right")
-        fig.tight_layout(rect=(0, 0, 0.92, 1))
-        return _finish(fig, path, layout=False, pdf=pdf)
-    return _finish(fig, path, pdf=pdf)
+    return _legend_and_finish(fig, axes, path, pdf=pdf)
+
+
+def plot_metric_vs_removal(
+    summary: pd.DataFrame, panels: list[tuple[str, str, str]], path: str | Path, title: str = "",
+    pdf: bool = False,
+) -> Path:
+    """One panel per (removal mode, metric, y-label): mean +/- 95% CI against the share of
+    agents removed, one line per topology.
+
+    ``summary`` comes from :func:`~neuromesh.evaluation.stats.summarize` grouped by topology,
+    ``removal_mode`` and ``removal_fraction``; rows with mode ``none`` are the intact graph
+    (0 % removed) and appear in every panel.
+    """
+    fig, axes = plt.subplots(1, len(panels), figsize=(4.2 * len(panels), 3.4), squeeze=False)
+    for ax, (mode, metric, ylabel) in zip(axes[0], panels, strict=True):
+        sub = summary[(summary["metric"] == metric) & summary["removal_mode"].isin([mode, "none"])]
+        for topo in TOPOLOGY_ORDER:
+            s = sub[sub["topology"] == topo].sort_values("removal_fraction")
+            if s.empty:
+                continue
+            lo, hi = s["ci_low"], s["ci_high"]
+            if metric in BOUNDED_METRICS:
+                lo, hi = lo.clip(0, 1), hi.clip(0, 1)
+            ax.errorbar(100 * s["removal_fraction"], s["mean"],
+                        yerr=[s["mean"] - lo, hi - s["mean"]], label=TOPOLOGY_LABEL[topo],
+                        color=TOPOLOGY_COLOR[topo], marker="o", ms=4, lw=1.5, capsize=2)
+        if metric in BOUNDED_METRICS:
+            ax.set_ylim(-0.02, 1.05)
+        xs = sorted(sub["removal_fraction"].unique())
+        ax.set_xticks([100 * x for x in xs], [f"{100 * x:g}" for x in xs])
+        ax.set_xlabel(f"Agents removed, {mode} (%)")
+        ax.set_ylabel(ylabel)
+        if title:
+            ax.set_title(title, fontsize=10)
+        ax.grid(alpha=0.3)
+    return _legend_and_finish(fig, axes, path, pdf=pdf)
 
 
 def plot_fidelity_vs_hop(

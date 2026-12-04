@@ -46,6 +46,18 @@ class FailingLLM:
         return [LLMResponse(agent_id=r.agent_id, text="", error="HTTP 503") for r in requests]
 
 
+class EmptyTurnLLM:
+    """Valid JSON that answers nothing: what the original placeholder mock returned.
+
+    (``MockLLMClient`` became the rule-based protocol mock and now answers
+    baseline prompts correctly; this stub keeps the original test's intent.)
+    """
+
+    def generate(self, requests):
+        text = json.dumps({"messages": {}, "state": {}})
+        return [LLMResponse(agent_id=r.agent_id, text=text) for r in requests]
+
+
 @pytest.mark.parametrize("name", TASK_NAMES)
 def test_oracle_model_gets_full_marks_and_costs_are_recorded(name):
     inst = instance(name)
@@ -60,11 +72,17 @@ def test_oracle_model_gets_full_marks_and_costs_are_recorded(name):
 
 
 @pytest.mark.parametrize("name", TASK_NAMES)
-def test_placeholder_mock_client_is_scored_as_a_failure_not_a_crash(name):
-    res = run_baseline(instance(name), MockLLMClient())
+def test_empty_answer_is_scored_as_a_failure_not_a_crash(name):
+    res = run_baseline(instance(name), EmptyTurnLLM())
     assert res.scores["parse_ok"] == 1.0  # valid JSON, but an empty AgentTurn ...
     rest = {k: v for k, v in res.scores.items() if k not in ("parse_ok", "llm_error")}
     assert all(v == 0.0 for v in rest.values())  # ... answers nothing
+
+
+@pytest.mark.parametrize("name", TASK_NAMES)
+def test_rule_based_mock_client_answers_the_baseline(name):
+    res = run_baseline(instance(name), MockLLMClient())
+    assert res.scores["parse_ok"] == 1.0 and res.scores["llm_error"] == 0.0
 
 
 @pytest.mark.parametrize("name", TASK_NAMES)

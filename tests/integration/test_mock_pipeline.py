@@ -29,16 +29,15 @@ Module                                  Track    What it does here
 ``neuromesh.contracts.RunResult``       D        one row of ``runs.parquet``
 ======================================  =======  ===================================
 
-Production modules that do **not** exist yet
---------------------------------------------
-* ``neuromesh.agents.run_network`` -- Track B's round engine. Raises
-  ``NotImplementedError``. :func:`test_production_round_engine_is_still_absent`
-  asserts that, so the day Armman lands it this test file states plainly that
-  the harness below should be retired in favour of the real engine.
-* ``neuromesh.tasks.get_task`` -- Track C's task registry. Raises
-  ``NotImplementedError``, asserted likewise.
-* ``neuromesh.baseline.run_baseline``, ``neuromesh.evaluation.compute_metrics``
-  and Track D's experiment execution -- all unimplemented, none needed here.
+Production modules that have landed since this file was written
+---------------------------------------------------------------
+* ``neuromesh.agents.run_network`` -- the round engine (Dec 2026).
+  :func:`test_production_round_engine_has_landed` runs it on the MVP scenario;
+  it used to assert ``NotImplementedError``.
+* ``neuromesh.tasks.get_task``, ``neuromesh.baseline.run_baseline``,
+  ``neuromesh.evaluation.compute_metrics`` (Track C) and the experiment runner
+  (``neuromesh.runner``). Their own tests live in their own folders; the
+  harness below remains as an independent graph-side check.
 
 Test-only scaffolding, named as such
 ------------------------------------
@@ -124,16 +123,23 @@ FACT = "the-token-is-amber"
 # boundary assertions: what is genuinely missing
 # ==========================================================================
 
-def test_production_round_engine_is_still_absent():
-    """Track B's ``run_network`` is not implemented; the harness stands in.
+def test_production_round_engine_has_landed():
+    """Track B's ``run_network`` is now implemented (``neuromesh.agents.engine``).
 
-    When this test starts failing, Armman has landed the real engine and
-    ``MockRoundEngine`` below should be replaced by a call to it.
+    This test used to assert ``NotImplementedError``. It now runs the real
+    engine on the MVP scenario with the rule-based ``MockLLMClient`` and checks
+    the same boundary the harness below checks: every delivered message crossed
+    a real edge. ``MockRoundEngine`` stays as an independent graph-side check;
+    the engine's own tests live in ``tests/agents/``.
     """
-    graph = assign_roles(generate_graph(MVP_TOPOLOGY, 7, seed=MVP_SEED), seed=MVP_SEED)
-    instance = consensus_instance(graph, seed=MVP_SEED)
-    with pytest.raises(NotImplementedError, match="run_network"):
-        run_network(graph, instance, MockLLMClient(), rounds=2)
+    for n in MVP_SIZES:
+        graph = assign_roles(generate_graph(MVP_TOPOLOGY, n, seed=MVP_SEED), seed=MVP_SEED)
+        instance = get_task("consensus").make_instance(graph, MVP_SEED)
+        result = run_network(graph, instance, MockLLMClient(), rounds=DEFAULT_ROUNDS)
+        assert isinstance(result, RunResult)
+        assert len(result.calls) == n * DEFAULT_ROUNDS
+        assert all(c.parse_ok for c in result.calls)
+        assert set(result.final_answers) == set(graph.nodes)
 
 
 def test_production_task_registry_builds_a_consensus_instance():

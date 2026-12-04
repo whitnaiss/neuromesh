@@ -39,7 +39,8 @@ def test_removal_fraction_is_validated():
 
 @pytest.mark.parametrize(
     ("name", "expected_runs"),
-    [("pilot.yaml", 45), ("core.yaml", 180), ("full.yaml", 75), ("robustness.yaml", 150)],
+    [("pilot.yaml", 45), ("core.yaml", 180), ("full.yaml", 75), ("robustness.yaml", 150),
+     ("n112_s012.yaml", 45), ("robustness_s012.yaml", 60)],
 )
 def test_configs_expand_to_expected_run_counts(name, expected_runs):
     cfg = load_config(CONFIGS / name)

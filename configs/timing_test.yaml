@@ -1,0 +1,13 @@
+# Explorer timing test: Qwen3-8B, ER, all three tasks at N = 7 and 14, seed 0.
+# Run once one agent at a time and once batched to measure the speed-up (results/timing/).
+#   MODEL=qwen8 CONFIG=../configs/timing_test.yaml RESULTS_DIR=../results/timing/seq sbatch run.sbatch
+#   MODEL=qwen8 CONFIG=../configs/timing_test.yaml RESULTS_DIR=../results/timing/batch16 BATCH_SIZE=16 sbatch run.sbatch
+name: timing_test
+topologies: [er]
+scales: [7, 14]
+tasks: [fact_propagation, consensus, aggregation]
+seeds: [0]
+rounds: 10
+llm:
+  backend: hf_local
+  model: qwen8
