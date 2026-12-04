@@ -125,6 +125,14 @@ def test_add_structure_leaves_unknown_topologies_empty():
     assert out.loc[1, "average_clustering"] >= 0
 
 
+def test_add_structure_keeps_covariates_already_in_the_table():
+    from neuromesh.evaluation.analysis import COVARIATES
+
+    df = pd.DataFrame({"topology": ["er"], "n": [14], "seed": [0]})
+    df[COVARIATES] = 123.0  # values the runner computed from each run's own graph
+    assert (add_structure(df)[COVARIATES] == 123.0).all().all()
+
+
 def test_baseline_means_accepts_older_files():
     old = pd.DataFrame({"task": ["aggregation"] * 2, "partial_accuracy": [1.0, 6 / 7]})
     assert baseline_means(old) == {("aggregation", "values_complete"): 0.5}

@@ -88,30 +88,49 @@ with `--agg-low 100 --agg-high 999` measures how much harder 3-digit sums are.
 
 ## 5. Core analysis for the final report (`neuromesh.evaluation.analysis`)
 
-One command turns the experiment logs into every table and figure Track C owns:
+One command turns the study into every table and figure Track C owns. The usual input is the
+`metrics.csv` that `neuromesh report` writes (one row per run, with scores, costs, structure,
+GPU and the runner's single-agent baseline for the same instance):
 
 ```bash
-python -m neuromesh.evaluation.analysis --runs results/runs.parquet --calls results/calls.parquet \
-    --baseline results/baseline_n14/baseline.csv results/baseline_n112/baseline.csv \
-    --out results/analysis
+neuromesh report results/ --out results/report
+python -m neuromesh.evaluation.analysis --metrics results/report/metrics.csv \
+    --where model=qwen8 --where prompt_version=nm-prompt-v4 --out results/analysis
 ```
 
-(`--metrics FILE` instead of `--runs/--calls` reads precomputed per-run metrics.) It attaches
-Track A's structural covariates by regenerating each run's graph, writes `summary.csv` (mean,
-95% CI per task x topology x N), runs topology-only and covariate regressions for each headline
-metric (N >= 14; constant outcomes are reported, not fitted), and draws four figures as 300-dpi
-PNG + vector PDF:
+`--runs/--calls` reads the logs instead, and `--baseline FILE ...` uses separate baseline runs
+(section 4) in place of the runner's `baseline_*` columns. `--where COLUMN=VALUE` (repeatable)
+keeps one model or prompt version, so pilot runs of another model never mix in.
+
+What it does:
+
+* Keeps intact graphs only; node removal is Track A's robustness analysis.
+* Attaches Track A's structural covariates (regenerating a run's graph only when the table
+  lacks them), writes `summary.csv` (mean, 95% t-interval, sd, runs per task x topology x N).
+* Fits two OLS models with HC1 standard errors for each headline metric over N >= 14:
+  topology only (`log2(N)` + topology, ER as reference) and with the covariates (average
+  shortest path length, average clustering, largest degree, mean input-to-readout distance).
+  An effect that survives the second model is not explained by those four properties alone.
+  Constant outcomes are reported as such, not fitted.
+* Draws the figures as 300-dpi PNG + vector PDF, sized for a report column.
 
 | File | Content |
 | --- | --- |
-| `fig1_scaling` | headline metric vs N per topology, single-agent baseline dashed |
-| `fig2_fidelity_vs_hop` | fact fidelity vs hop distance at the largest N |
+| `fig1_scaling` | 2 x 2: rounds until half the facts arrive, final agreement, all seven values correct, sum correct, vs N per topology; single-agent baseline per N dashed |
+| `fig2_topology_effects` | each topology's difference from ER with 95% CIs, topology-only (filled) and with covariates (hollow) |
 | `fig3_cost` | total tokens, max per-agent context, wall-clock time vs N (log scale) |
-| `fig4_baseline_vs_network` | headline metrics at the largest N, network vs baseline |
+| `fig4_baseline_vs_network` | proportion metrics at the largest N, networks (95% CI) vs one agent |
+| `figS_fidelity_vs_hop` | fact fidelity vs hop distance; only drawn when fidelity varies |
 
-Headline metrics: `readout_fidelity`, `agreement_ratio`, `values_complete`.
-`analysis_summary.md` collects the numbers the report quotes. Runs with node removal are left to
-Track A's robustness analysis.
+Headline metrics: `readout_fidelity`, `propagation_delay_t50`, `agreement_ratio`,
+`values_complete`, `sum_accuracy`. Fact fidelity reaches 1.0 in almost every Qwen3-8B run, so
+the speed (`propagation_delay_t50`) is what separates the shapes; aggregation is split into
+whether the values arrive (`values_complete`) and whether the model adds them up
+(`sum_accuracy`). `analysis_summary.md` collects every number the report quotes.
+
+Wall-clock time depends on the GPU each run got (L40S or H200), which partly lines up with
+topology in the 112-agent block; read `fig3_cost` time panels with that in mind (tokens do not
+depend on the GPU).
 
 ## 6. Scoring the Explorer prototype (`neuromesh.evaluation.prototype`)
 
@@ -131,4 +150,4 @@ agreement equals the prototype's own `summary.json`.
 
 Track C tests: `tests/tasks/`, `tests/baseline/`, `tests/evaluation/`, with hand-built fixtures in
 `tests/fixtures/transcripts/` and `tests/fixtures/prototype/`. Line coverage of `tasks/`,
-`baseline/` and `evaluation/` is 97% (1,362 of 1,404 executable lines, Dec 1).
+`baseline/` and `evaluation/` is 98% (1,496 of 1,522 executable lines, Dec 3, after merging the full pipeline).

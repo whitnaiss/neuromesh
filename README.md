@@ -84,13 +84,21 @@ covariate regression and figures in about 15 s):
 python -m neuromesh.evaluation.pilot --out results/pilot_reference
 ```
 
-**Core analysis** for the report (summary tables with 95% CIs, regressions, four figures as PNG + PDF):
+**Core analysis** for the report (Track C): summary tables with 95% CIs, topology-only and
+covariate regressions, and four figures as 300-dpi PNG + PDF, from the `metrics.csv` that
+`neuromesh report` writes (the single-agent baseline comes from the same runs):
 
 ```bash
-python -m neuromesh.evaluation.analysis --runs results/runs.parquet --calls results/calls.parquet \
-    --baseline results/baseline_n14/baseline.csv --out results/analysis
-python -m neuromesh.evaluation.prototype hpc/results/* --out results/prototype_scores.csv
+neuromesh report results/ --out results/report
+python -m neuromesh.evaluation.analysis --metrics results/report/metrics.csv \
+    --where model=qwen8 --out results/analysis
 ```
+
+It writes `fig1_scaling` (propagation delay, agreement, all seven values, sum correct vs N),
+`fig2_topology_effects` (each shape's difference from ER, with and without structural
+covariates), `fig3_cost` and `fig4_baseline_vs_network`, plus `analysis_summary.md` with every
+number the report quotes. Logs can also be read directly (`--runs ... --calls ...`), and the
+Explorer prototype is scored with `python -m neuromesh.evaluation.prototype hpc/results/*`.
 
 Task definitions, agent state fields, metrics and the log format are in [docs/track_c.md](docs/track_c.md).
 

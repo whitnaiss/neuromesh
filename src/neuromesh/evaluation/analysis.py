@@ -127,6 +127,8 @@ def add_structure(metrics: pd.DataFrame, covariates: list[str] = COVARIATES) -> 
     from neuromesh.graphs import assign_roles, generate_graph, structural_metrics
 
     out = metrics.copy()
+    if all(c in out and out[c].notna().all() for c in covariates):
+        return out  # e.g. metrics.csv from ``neuromesh report`` already carries them
     seed_col = "graph_seed" if "graph_seed" in out else "seed"
     cache: dict[tuple, dict] = {}
     values = {c: [] for c in covariates}
