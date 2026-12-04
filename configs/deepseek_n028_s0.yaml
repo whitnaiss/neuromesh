@@ -1,0 +1,20 @@
+# DeepSeek-R1-Distill-Llama-8B at one group size (decided Dec 3): 28 agents, seed 0, all five
+# topologies and all three games = 15 runs, on the H200 only. The graphs, roles and task
+# instances are the same as in the Qwen3-8B runs at 28 agents with seed 0, so the two models can
+# be compared run by run. 28 agents is the smallest size at which Qwen3-8B showed the shape
+# effects clearly (rounds until half of the codes arrive: ER 2.0 against 3.0 for BA, Modular and
+# Yeo-SBM; no unanimous consensus from 28 agents up), at half the cost of 56.
+# The deepseek8 profile writes out its reasoning (up to 1280 tokens) and samples at temperature
+# 0.6, as recommended for the model, where Qwen3-8B answered greedily.
+#   cd hpc && RESUBMIT=3 MAX_JOBS=8 MODEL=deepseek8 BATCH_SIZE=16 SHARD=1/2 \
+#     CONFIG=../configs/deepseek_n028_s0.yaml \
+#     ./submit_chain.sh -p gpu-short --gres=gpu:h200:1 -t 02:00:00 -J nm-ds-1      (and SHARD=2/2)
+name: deepseek_n028_s0
+topologies: [er, ws, ba, modular, yeo_sbm]
+scales: [28]
+tasks: [fact_propagation, consensus, aggregation]
+seeds: [0]
+rounds: 10
+mean_degree: 4
+history_rounds: 3
+llm: {backend: hf_local, model: deepseek8}
