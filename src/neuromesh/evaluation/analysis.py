@@ -6,9 +6,13 @@
         --calls results/calls.parquet --baseline results/baseline_n14/baseline.csv \\
         --out results/analysis
 
-or, with per-run metrics already computed (e.g. by the pilot)::
+or, with per-run metrics already computed (e.g. ``metrics.csv`` from ``neuromesh report``)::
 
-    python -m neuromesh.evaluation.analysis --metrics results/metrics.csv --out results/analysis
+    python -m neuromesh.evaluation.analysis --metrics results/report/metrics.csv \\
+        --where model=qwen8 --out results/analysis
+
+When no ``--baseline`` file is given, the single-agent baseline comes from the
+``baseline_*`` columns that the runner writes for every run (same instance as the network).
 
 Outputs (``--out``):
 
@@ -16,11 +20,14 @@ Outputs (``--out``):
 * ``summary.csv`` -- mean, 95% CI, sd and count per task x topology x N x metric
 * ``regression_<task>_<metric>_{topology_only,with_covariates}.txt`` and
   ``regression_coefficients.csv`` -- OLS with HC1 SEs on log2(N), topology, covariates
-* ``fig1_scaling`` -- headline metric of each task vs N, one line per topology,
-  single-agent baseline dashed
-* ``fig2_fidelity_vs_hop`` -- fact fidelity vs hop distance at the largest N
+* ``fig1_scaling`` -- one metric per panel vs N (propagation delay, agreement, all seven
+  values, sum correct), one line per topology, single-agent baseline dashed
+* ``fig2_topology_effects`` -- each topology's difference from ER with 95% CIs, with and
+  without the structural covariates (the covariate regression in one picture)
 * ``fig3_cost`` -- tokens, maximum per-agent context and wall-clock time vs N
-* ``fig4_baseline_vs_network`` -- headline metrics at the largest N, network vs baseline
+* ``fig4_baseline_vs_network`` -- proportion metrics at the largest N, network vs baseline
+* ``figS_fidelity_vs_hop`` -- fact fidelity vs hop distance at the largest N, only when
+  fidelity varies with distance (with ten rounds it is often 1.0 everywhere)
 * ``analysis_summary.md`` -- the numbers the report quotes, in one place
 
 Figures are 300-dpi PNG plus vector PDF. Runs with node removal are excluded from
@@ -45,20 +52,37 @@ from neuromesh.evaluation.plots import (
     plot_baseline_vs_network,
     plot_fidelity_vs_hop,
     plot_metric_vs_n,
+    plot_topology_effects,
 )
 from neuromesh.evaluation.stats import covariate_regression, summarize
 
-#: (task, metric, y-label) shown for each task. Aggregation uses "all seven values
-#: correct" so the comparison measures integration, not mental arithmetic (the
-#: single-agent baseline already fails the sum half the time).
+#: (task, metric, label) of the metrics the report rests on: summarised, regressed and
+#: written to ``analysis_summary.md``. Aggregation is split into "all seven values correct"
+#: (integration: did the information arrive?) and "sum correct" (the model's arithmetic).
 HEADLINE = [
     ("fact_propagation", "readout_fidelity", "Readout fact fidelity"),
+    ("fact_propagation", "propagation_delay_t50", "Rounds until half the facts arrive"),
     ("consensus", "agreement_ratio", "Final agreement ratio"),
     ("aggregation", "values_complete", "All seven values correct"),
+    ("aggregation", "sum_accuracy", "Sum correct"),
 ]
-#: Column of the baseline CSV that matches each task's headline metric.
-BASELINE_COLUMN = {"fact_propagation": "fidelity", "consensus": "agreement_ratio",
-                   "aggregation": "values_complete"}
+#: Panels of fig1 and fig2: the metric of each task that varies (fact fidelity is often
+#: 1.0 everywhere after ten rounds, so its speed is shown instead).
+SCALING_PANELS = [
+    ("fact_propagation", "propagation_delay_t50", "Rounds until half the facts arrive"),
+    ("consensus", "agreement_ratio", "Final agreement ratio"),
+    ("aggregation", "values_complete", "All seven values correct"),
+    ("aggregation", "sum_accuracy", "Sum correct"),
+]
+#: Single-agent column for each (task, metric): in a baseline CSV as named here, in the
+#: runner's metrics table with a ``baseline_`` prefix.
+BASELINE_COLUMN = {("fact_propagation", "readout_fidelity"): "fidelity",
+                   ("consensus", "agreement_ratio"): "agreement_ratio",
+                   ("aggregation", "values_complete"): "values_complete",
+                   ("aggregation", "sum_accuracy"): "sum_accuracy"}
+#: Short labels for the bars of fig4.
+SHORT_LABEL = {"readout_fidelity": "Fact fidelity", "agreement_ratio": "Agreement",
+               "values_complete": "All 7 values", "sum_accuracy": "Sum correct"}
 COST = [("total_tokens", "Total tokens per run"),
         ("max_context_tokens", "Max per-agent context (tokens)"),
         ("wall_clock_s", "Wall-clock time per run (s)")]
@@ -123,19 +147,43 @@ def add_structure(metrics: pd.DataFrame, covariates: list[str] = COVARIATES) -> 
     return out
 
 
-def baseline_means(baseline: pd.DataFrame | None) -> dict[str, float]:
-    """Single-agent score per task, on the same scale as each task's headline metric."""
+def baseline_means(baseline: pd.DataFrame | None) -> dict[tuple[str, str], float]:
+    """Single-agent score per (task, metric) from baseline CSV rows, on the network's scale."""
     if baseline is None or baseline.empty:
         return {}
     out = {}
-    for task, col in BASELINE_COLUMN.items():
+    for (task, metric), col in BASELINE_COLUMN.items():
         rows = baseline[baseline["task"] == task]
-        if col not in rows and task == "aggregation" and "partial_accuracy" in rows:
+        if col not in rows and col == "values_complete" and "partial_accuracy" in rows:
             # older baseline files: all seven values correct <=> partial accuracy == 1
             rows = rows.assign(values_complete=(rows["partial_accuracy"] == 1.0).astype(float))
-        if not rows.empty and col in rows:
-            out[task] = float(rows[col].astype(float).mean())
+        if not rows.empty and col in rows and rows[col].notna().any():
+            out[(task, metric)] = float(rows[col].astype(float).mean())
     return out
+
+
+def baseline_from_metrics(metrics: pd.DataFrame) -> dict[tuple[str, str], dict[int, float]]:
+    """Single-agent score per (task, metric) and N, from the runner's ``baseline_*`` columns.
+
+    The runner asks one agent the same instance as each network run, so the baseline can be
+    drawn against N like the networks. Runs with node removal reuse the intact instance and
+    are left out to count each baseline once.
+    """
+    out: dict[tuple[str, str], dict[int, float]] = {}
+    intact = _intact(metrics)
+    for (task, metric), col in BASELINE_COLUMN.items():
+        col = f"baseline_{col}"
+        rows = intact[intact["task"] == task] if "task" in intact else intact.iloc[0:0]
+        if col not in rows or rows[col].notna().sum() == 0:
+            continue
+        by_n = rows.dropna(subset=[col]).groupby("n")[col].mean()
+        out[(task, metric)] = {int(n): float(v) for n, v in by_n.items()}
+    return out
+
+
+def _overall(value: float | dict[int, float]) -> float:
+    """A baseline as one number (the mean over N when it is given per N)."""
+    return float(np.mean(list(value.values()))) if isinstance(value, dict) else float(value)
 
 
 # --------------------------------------------------------------------------- analysis
@@ -186,12 +234,21 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
     summary = summarize(intact, metric_cols, by=("task", "topology", "n"))
     summary.to_csv(out / "summary.csv", index=False)
     paths["summary"] = out / "summary.csv"
-    base = baseline_means(baseline)
+    # a baseline file wins; otherwise the runner's per-run baseline columns, per N
+    base: dict = baseline_means(baseline) or baseline_from_metrics(metrics)
 
     has = set(zip(summary["task"], summary["metric"], strict=True)) if not summary.empty else set()
-    panels = [p for p in HEADLINE if (p[0], p[1]) in has]
+    panels = [p for p in SCALING_PANELS if (p[0], p[1]) in has]
     if panels:
         paths["fig1"] = plot_metric_vs_n(summary, panels, out / "fig1_scaling.png", base, pdf=pdf)
+
+    reg = run_regressions(metrics, out)
+    if not reg.empty:
+        fitted = set(zip(reg["task"], reg["metric"], strict=True))
+        effect_panels = [p for p in SCALING_PANELS if (p[0], p[1]) in fitted]
+        if effect_panels:
+            paths["fig2"] = plot_topology_effects(reg, effect_panels,
+                                                  out / "fig2_topology_effects.png", pdf=pdf)
 
     fp = intact[intact["task"] == "fact_propagation"]
     if not fp.empty:
@@ -200,10 +257,10 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
         hop_cols = [c for c in at.columns if c.startswith("fidelity_hop_") and c[13:].isdigit()]
         hop = at.melt(id_vars=["topology"], value_vars=hop_cols, var_name="hop",
                       value_name="fidelity").dropna()
-        if not hop.empty:
+        if not hop.empty and hop["fidelity"].std() > 1e-9:  # a flat line at 1.0 says nothing
             hop["hop"] = hop["hop"].str.replace("fidelity_hop_", "").astype(int)
-            paths["fig2"] = plot_fidelity_vs_hop(
-                hop, out / "fig2_fidelity_vs_hop.png", f"Fact Propagation, N = {n_max}", pdf=pdf)
+            paths["figS_hop"] = plot_fidelity_vs_hop(
+                hop, out / "figS_fidelity_vs_hop.png", f"Fact Propagation, N = {n_max}", pdf=pdf)
 
     # a cost column that is zero everywhere (e.g. no timing in the logs) carries no information
     cost_cols = [c for c, _ in COST if c in intact and intact[c].fillna(0).abs().max() > 0]
@@ -216,12 +273,17 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
     rows = []
     n_max = int(intact["n"].max()) if not intact.empty else 0
     for task, metric, _ in HEADLINE:
+        if metric not in BOUNDED_METRICS:  # bars share one 0-1 axis
+            continue
         sub = intact[(intact["task"] == task) & (intact["n"] == n_max)]
         if metric not in sub or sub.empty:
             continue
-        label = TASK_LABEL[task]
-        if task in base:
-            rows.append({"label": label, "system": "Single agent", "score": base[task]})
+        label = SHORT_LABEL.get(metric, TASK_LABEL[task])
+        b = base.get((task, metric))
+        if isinstance(b, dict):
+            b = b.get(n_max)
+        if b is not None:
+            rows.append({"label": label, "system": "Single agent", "score": float(b)})
         for topo in TOPOLOGY_ORDER:
             s = sub[sub["topology"] == topo][metric]
             if not s.empty:
@@ -230,22 +292,26 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
         paths["fig4"] = plot_baseline_vs_network(pd.DataFrame(rows),
                                                  out / "fig4_baseline_vs_network.png", pdf=pdf)
 
-    reg = run_regressions(metrics, out)
     paths["summary_md"] = write_summary_md(summary, reg, base, out / "analysis_summary.md")
     return paths
 
 
-def write_summary_md(summary: pd.DataFrame, reg: pd.DataFrame, base: dict[str, float],
+def write_summary_md(summary: pd.DataFrame, reg: pd.DataFrame, base: dict,
                      path: Path) -> Path:
-    """Headline means at the smallest and largest N, baseline, and key regression terms."""
-    lines = ["# NeuroMesh analysis summary", ""]
+    """Headline means per N with 95% CIs, the baseline, and the topology terms of both models."""
+    lines = ["# NeuroMesh analysis summary", "",
+             "Means with 95% t-intervals over seeds; intact graphs only. Regressions: OLS with "
+             "HC1 standard errors on log2(N) and topology (ER = reference), N >= 14.", ""]
     for task, metric, label in HEADLINE:
         s = summary[(summary["task"] == task) & (summary["metric"] == metric)]
         if s.empty:
             continue
         lines += [f"## {TASK_LABEL[task]}: {label} (`{metric}`)", ""]
-        if task in base:
-            lines += [f"Single-agent baseline: {base[task]:.3f}", ""]
+        b = base.get((task, metric))
+        if b is not None:
+            per_n = (" (" + ", ".join(f"N = {n}: {v:.3f}" for n, v in sorted(b.items())) + ")"
+                     if isinstance(b, dict) else "")
+            lines += [f"Single-agent baseline: {_overall(b):.3f}{per_n}", ""]
         ns = sorted(s["n"].unique())
         lines += ["| Topology | " + " | ".join(f"N = {int(n)}" for n in ns) + " |",
                   "|---|" + "---|" * len(ns)]
@@ -259,17 +325,22 @@ def write_summary_md(summary: pd.DataFrame, reg: pd.DataFrame, base: dict[str, f
             cells = [f"{t.loc[n, 'mean']:.2f} [{lo[n]:.2f}, {hi[n]:.2f}]" if n in t.index else ""
                      for n in ns]
             lines.append(f"| {TOPOLOGY_LABEL[topo]} | " + " | ".join(cells) + " |")
+        lines.append("")
         skipped = path.parent / f"regression_{task}_{metric}_topology_only.txt"
         if skipped.is_file() and skipped.read_text().startswith("skipped"):
             lines.append(f"- Regression {skipped.read_text().strip()}")
         if not reg.empty:
-            r = reg[(reg["task"] == task) & (reg["model"] == "topology_only")]
-            for _, row in r[r["term"] != "const"].iterrows():
-                lines.append(f"- `{row['term']}`: {row['coef']:+.3f} (SE {row['se']:.3f}, "
-                             f"p = {row['p']:.3g})")
-            if not r.empty:
-                lines.append(f"- R² = {r['r2'].iloc[0]:.3f}, n = {int(r['n_obs'].iloc[0])} runs "
-                             "(topology-only model, N ≥ 14)")
+            for model, title in (("topology_only", "topology-only model"),
+                                 ("with_covariates", "with structural covariates")):
+                r = reg[(reg["task"] == task) & (reg["metric"] == metric) & (reg["model"] == model)]
+                if r.empty:
+                    continue
+                terms = "; ".join(f"`{row['term']}` {row['coef']:+.3f} "
+                                  f"[{row['ci_low']:+.3f}, {row['ci_high']:+.3f}], "
+                                  f"p = {row['p']:.3g}"
+                                  for _, row in r[r["term"] != "const"].iterrows())
+                lines.append(f"- {title.capitalize()} (R² = {r['r2'].iloc[0]:.3f}, "
+                             f"n = {int(r['n_obs'].iloc[0])} runs): {terms}")
         lines.append("")
     path.write_text("\n".join(lines))
     return path
@@ -283,6 +354,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--calls", help="calls log (Parquet/CSV/JSONL)")
     p.add_argument("--baseline", nargs="*", default=[], help="baseline.csv file(s)")
     p.add_argument("--setting", help="keep only rows whose 'setting' column equals this")
+    p.add_argument("--where", action="append", default=[], metavar="COLUMN=VALUE",
+                   help="keep only rows where COLUMN equals VALUE (repeatable), "
+                        "e.g. --where model=qwen8 --where prompt_version=nm-prompt-v4")
     p.add_argument("--out", default="results/analysis")
     p.add_argument("--no-structure", action="store_true", help="skip structural covariates")
     p.add_argument("--no-pdf", action="store_true")
@@ -291,6 +365,13 @@ def main(argv: list[str] | None = None) -> int:
     metrics = load_metrics(args.metrics, args.runs, args.calls)
     if args.setting:
         metrics = metrics[metrics["setting"] == args.setting]
+    for cond in args.where:
+        col, sep, value = cond.partition("=")
+        if not sep or col not in metrics:
+            p.error(f"--where {cond!r}: expected COLUMN=VALUE with a column of the table")
+        metrics = metrics[metrics[col].astype(str) == value]
+    if metrics.empty:
+        p.error("no runs left after filtering")
     baseline = (pd.concat([read_table(b) for b in args.baseline], ignore_index=True)
                 if args.baseline else None)
     paths = analyze(metrics, args.out, baseline, structure=not args.no_structure,
