@@ -242,7 +242,7 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
     if panels:
         paths["fig1"] = plot_metric_vs_n(summary, panels, out / "fig1_scaling.png", base, pdf=pdf)
 
-    reg = run_regressions(metrics, out)
+    reg = run_regressions(intact, out)  # node-removal runs would bias the size and shape terms
     if not reg.empty:
         fitted = set(zip(reg["task"], reg["metric"], strict=True))
         effect_panels = [p for p in SCALING_PANELS if (p[0], p[1]) in fitted]
@@ -285,12 +285,16 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
         if b is not None:
             rows.append({"label": label, "system": "Single agent", "score": float(b)})
         for topo in TOPOLOGY_ORDER:
-            s = sub[sub["topology"] == topo][metric]
-            if not s.empty:
-                rows.append({"label": label, "system": topo, "score": float(s.mean())})
+            c = summary[(summary["task"] == task) & (summary["metric"] == metric)
+                        & (summary["topology"] == topo) & (summary["n"] == n_max)]
+            if not c.empty:
+                rows.append({"label": label, "system": topo, "score": float(c["mean"].iloc[0]),
+                             "ci_low": float(c["ci_low"].iloc[0]),
+                             "ci_high": float(c["ci_high"].iloc[0])})
     if rows:
-        paths["fig4"] = plot_baseline_vs_network(pd.DataFrame(rows),
-                                                 out / "fig4_baseline_vs_network.png", pdf=pdf)
+        paths["fig4"] = plot_baseline_vs_network(
+            pd.DataFrame(rows), out / "fig4_baseline_vs_network.png", pdf=pdf,
+            title=f"N = {n_max}: networks (mean, 95% CI) vs one agent")
 
     paths["summary_md"] = write_summary_md(summary, reg, base, out / "analysis_summary.md")
     return paths

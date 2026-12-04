@@ -189,11 +189,16 @@ def plot_topology_effects(
     clustering, the largest hub or the input-to-readout distance alone.
     """
     topos = [t for t in TOPOLOGY_ORDER if t != "er"]
-    fig, axes = plt.subplots(1, len(panels), figsize=(3.0 * len(panels), 2.9), squeeze=False,
-                             sharey=True)
+    ncols = 2 if len(panels) == 4 else len(panels)  # four panels print as a 2 x 2 grid
+    nrows = -(-len(panels) // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(3.4 * ncols, 2.5 * nrows + 0.4),
+                             squeeze=False, sharey=True)
+    flat = [ax for row in axes for ax in row]
+    for ax in flat[len(panels):]:
+        ax.set_visible(False)
     styles = {"topology_only": ("Topology only", "o", "full", -0.12),
               "with_covariates": ("+ structural covariates", "o", "none", 0.12)}
-    for ax, (task, metric, label) in zip(axes[0], panels, strict=True):
+    for ax, (task, metric, label) in zip(flat, panels, strict=False):
         sub = coef[(coef["task"] == task) & (coef["metric"] == metric)]
         for model, (_, marker, fill, dy) in styles.items():
             m = sub[sub["model"] == model].set_index("term")
@@ -219,26 +224,36 @@ def plot_topology_effects(
     labels = [name for model, (name, _, _, _) in styles.items() if model in used]
     if handles:
         fig.legend(handles, labels, fontsize=7, frameon=False, loc="lower center", ncol=2)
-        fig.tight_layout(rect=(0, 0.08, 1, 1))
+        fig.tight_layout(rect=(0, 0.35 / fig.get_size_inches()[1], 1, 1))  # 0.35 in legend
         return _finish(fig, path, layout=False, pdf=pdf)
     return _finish(fig, path, pdf=pdf)
 
 
-def plot_baseline_vs_network(rows: pd.DataFrame, path: str | Path, pdf: bool = False) -> Path:
-    """Grouped bars: ``rows`` has ``label, system, score`` (system = baseline or a topology)."""
+def plot_baseline_vs_network(rows: pd.DataFrame, path: str | Path, pdf: bool = False,
+                             title: str = "") -> Path:
+    """Grouped bars: ``rows`` has ``label, system, score`` (system = baseline or a topology),
+    and optionally ``ci_low, ci_high`` (drawn as 95% error bars, clipped to [0, 1])."""
     fig, ax = plt.subplots(figsize=(5.2, 3.2))
     labels = list(dict.fromkeys(rows["label"]))
     systems = list(dict.fromkeys(rows["system"]))
     width = 0.8 / max(len(systems), 1)
     for i, sysname in enumerate(systems):
         s = rows[rows["system"] == sysname].set_index("label").reindex(labels)
+        err = None
+        if {"ci_low", "ci_high"} <= set(s.columns) and s["ci_low"].notna().any():
+            lo, hi = s["ci_low"].clip(0, 1), s["ci_high"].clip(0, 1)
+            err = [(s["score"] - lo).fillna(0).clip(lower=0),
+                   (hi - s["score"]).fillna(0).clip(lower=0)]
         ax.bar([j + i * width for j in range(len(labels))], s["score"], width,
                label=TOPOLOGY_LABEL.get(sysname, sysname),
-               color=TOPOLOGY_COLOR.get(sysname, "#555555"))
+               color=TOPOLOGY_COLOR.get(sysname, "#555555"), yerr=err,
+               error_kw={"lw": 0.8, "capsize": 1.5, "ecolor": "#333333"})
     ax.set_xticks([j + width * (len(systems) - 1) / 2 for j in range(len(labels))], labels,
                   fontsize=8)
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("Score")
+    if title:
+        ax.set_title(title, fontsize=10)
     ax.legend(fontsize=7, frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.12))
     ax.grid(axis="y", alpha=0.3)
     return _finish(fig, path, pdf=pdf)

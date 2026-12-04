@@ -209,7 +209,12 @@ def test_analysis_cli_on_runner_metrics(reference_metrics, tmp_path):
     vc = summary[(summary["metric"] == "values_complete")]
     assert (vc["mean"] > 0).all()  # removal runs (values_complete 0) are excluded
     reg = pd.read_csv(out / "regression_coefficients.csv")
-    assert {"agreement_ratio", "values_complete"} <= set(reg["metric"])
+    assert "agreement_ratio" in set(reg["metric"])
+    # intact runs only: the two removal runs (values_complete 0.0) must not enter the
+    # regression, so the reference agents' constant 1.0 is reported as constant
+    assert "values_complete" not in set(reg["metric"])
+    vc = (out / "regression_aggregation_values_complete_topology_only.txt").read_text()
+    assert vc.startswith("skipped") and "constant" in vc
     for metric in ("propagation_delay_t50", "sum_accuracy"):  # fitted, or skipped with a reason
         task = "fact_propagation" if metric.startswith("prop") else "aggregation"
         assert (out / f"regression_{task}_{metric}_topology_only.txt").is_file()
