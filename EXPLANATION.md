@@ -498,8 +498,8 @@ was dropped. Tables and figures: `results/report-core/` (`neuromesh report`).
 | Game | What we see | Does the shape matter? |
 | --- | --- | --- |
 | Fact propagation | The codes reach the readout agents exactly in every shape and size (fidelity 1.00; one Yeo-SBM run with 7 agents 0.93) | **Yes, for speed.** On ER, the readout agents hold half of the codes correctly (on average) after about 2 rounds. WS takes 0.4 rounds longer, BA 0.6, Modular 0.7 and Yeo-SBM 0.9 (14–56 agents; every difference p < 0.05, Yeo-SBM p < 0.001) |
-| Consensus | Agreement falls as the group grows, by about 0.06 per doubling; at 28 and 56 agents no shape ever became unanimous | **Not clearly.** No shape differs from ER by more than chance (all p > 0.14); the size matters more |
-| Aggregation | All 7 numbers reach the readout agents almost always (0.83–1.00 from 14 agents up), but the network's sum is mostly wrong (0–50 % correct). One agent alone with the same numbers gets 73–80 % right | **No.** The shapes do not differ; the bottleneck is the model's arithmetic, not the network |
+| Consensus | Agreement falls as the group grows, by about 0.06 per doubling; at 28 and 56 agents no shape ever became unanimous | **No significant difference found.** We did not find statistically significant differences between topologies in consensus performance (all p > 0.14); the group size matters more |
+| Aggregation | All 7 numbers reach the readout agents almost always (0.83–1.00 from 14 agents up), but the network's sum is mostly wrong (0–50 % correct). One agent alone with the same numbers gets 73–80 % right | **No significant difference found.** We did not find statistically significant differences between topologies in aggregation performance; the bottleneck is the model's arithmetic, not the network |
 
 **Why the speed difference is interesting.** The regression (`regression_*.txt`) asks whether
 the shape still matters once the measurable structure of each run's own graph is accounted
@@ -533,11 +533,12 @@ about 200,000 messages were dropped. Tables and figures for the whole study (285
 | Game | 112 agents | Together with 14–56 agents |
 | --- | --- | --- |
 | Fact propagation | Fidelity 1.00 in every shape. Rounds until the readout agents hold half of the codes: ER 2.0, WS 2.7, BA 2.7, Modular 3.0, Yeo-SBM 3.0 | **The same order as before.** Over 14–112 agents (60 runs) every shape is slower than ER (all p < 0.01). Modular (+0.6 rounds) and Yeo-SBM (+0.7 rounds, both p < 0.001) stay slower once the structure of each graph is accounted for |
-| Consensus | Agreement 0.58–0.73; no run unanimous | **Not clearly.** Agreement keeps falling with size (−0.04 per doubling, p = 0.03); no shape differs from ER (all p > 0.28) |
-| Aggregation | All 7 values at 79–98 % of the readout agents; the sums are mostly wrong (2–50 % correct; one agent alone: 67 %) | **No.** The arithmetic is still the bottleneck. Slightly fewer readout agents get all 7 values as the group grows (−0.03 per doubling, p < 0.001); no shape differs clearly from ER |
+| Consensus | Agreement 0.58–0.73; no run unanimous | **No significant difference found.** Agreement keeps falling with size (−0.04 per doubling, p = 0.03); we did not find statistically significant differences between topologies in consensus performance (all p > 0.28) |
+| Aggregation | All 7 values at 79–98 % of the readout agents; the sums are mostly wrong (2–50 % correct; one agent alone: 67 %) | **No significant difference found.** The arithmetic is still the bottleneck. Slightly fewer readout agents get all 7 values as the group grows (−0.03 per doubling, p < 0.001); we did not find statistically significant differences between topologies |
 
 So at 112 agents the picture of §12.1 holds: the group structure (Modular, Yeo-SBM) slows the
-spread of information, and the shape does not change how well the agents agree or add up.
+spread of information, and we did not find statistically significant differences between topologies in
+consensus or aggregation performance.
 
 ### 12.3 Removing agents: 60 runs (finished Dec 3)
 

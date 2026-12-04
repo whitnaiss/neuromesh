@@ -247,7 +247,7 @@ footer .wrap{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:
 <div class="hero-head">
 <div>
 <h1>Does the shape of a network change what AI agents can do together?</h1>
-<p class="lede">We wired groups of <span data-k="sizesText"></span> copies of the same language model into five network shapes and let each agent talk only to its neighbours. <b>The shape mattered twice:</b> information crossed brain-like groups more slowly, and a network built around hubs fell apart when its hubs were removed. Agreeing on a vote and collecting the numbers did not clearly depend on the shape, and in every shape the sums were mostly wrong.</p>
+<p class="lede">We wired groups of <span data-k="sizesText"></span> copies of the same language model into five network shapes and let each agent talk only to its neighbours. <b>The shape mattered twice:</b> information crossed brain-like groups more slowly, and a network built around hubs fell apart when its hubs were removed. For agreeing on a vote and collecting the numbers, we did not find statistically significant differences between the shapes, and in every shape the sums were mostly wrong.</p>
 </div>
 <div class="figs">
 <div><b data-k="runs"></b><span>runs, every one finished and valid</span></div>
@@ -343,7 +343,7 @@ footer .wrap{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:
 
 <section class="band" id="consensus"><div class="wrap">
 <div class="verdict no" id="cons-verdict"></div>
-<h2>Consensus: bigger groups agree less, whatever the shape</h2>
+<h2>Consensus: bigger groups agree less; the shapes did not differ significantly</h2>
 <p class="lede" id="cons-lede"></p>
 <div class="two even">
 <div class="panel"><h3>Share of agents with the majority vote at the end</h3><p class="cap">Mean of 3 runs per point, ± sd.</p><div class="legend" data-legend="shapes"></div><div class="fig" id="cons-agree"></div><details data-table="cons-agree"><summary>Show the numbers</summary></details></div>
@@ -956,9 +956,9 @@ function roundsChart(id, task, yLabel) {
   if (fs) {
     const plainSig = Object.entries(fs.terms).filter(([, v]) => v.plain && v.plain[3] < 0.05);
     const structSig = Object.entries(fs.terms).filter(([, v]) => v.struct && v.struct[3] < 0.05);
-    $("#fact-verdict").textContent = plainSig.length ? "The shape matters, for speed" : "No clear effect of the shape";
+    $("#fact-verdict").textContent = plainSig.length ? "The shape matters, for speed" : "No significant difference between shapes";
     const pRange = plainSig.length ? `p ${plainSig.every(([, v]) => v.plain[3] < 0.01) ? "< 0.01" : "< 0.05"}` : "";
-    $("#fact-stat").textContent = `Statistics, ${span(fs.sizes)} (${fs.runs} runs): ${plainSig.length ? `${plainSig.map(([t]) => LAB[t]).join(", ")} ${plainSig.length > 1 ? "are" : "is"} slower than ER (${pRange}).` : "no shape differs from ER."} ${structSig.length ? `With path length, clustering, the biggest hub and the input-to-readout distance in the model, ${structSig.map(([t, v]) => `${LAB[t]} (${sgn(v.struct[0])} rounds, ${pf(v.struct[3])})`).join(" and ")} stay${structSig.length > 1 ? "" : "s"} slower: the group structure itself slows the spread.` : "Once the structure is in the model, no shape differs from ER."}`;
+    $("#fact-stat").textContent = `Statistics, ${span(fs.sizes)} (${fs.runs} runs): ${plainSig.length ? `${plainSig.map(([t]) => LAB[t]).join(", ")} ${plainSig.length > 1 ? "are" : "is"} slower than ER (${pRange}).` : "no shape differs significantly from ER."} ${structSig.length ? `With path length, clustering, the biggest hub and the input-to-readout distance in the model, ${structSig.map(([t, v]) => `${LAB[t]} (${sgn(v.struct[0])} rounds, ${pf(v.struct[3])})`).join(" and ")} stay${structSig.length > 1 ? "" : "s"} slower: the group structure itself slows the spread.` : "Once the structure is in the model, no shape differs significantly from ER."}`;
   }
   const ag = at(R.consensus.agreement_ratio, maxN), un = R.consensus.consensus_reached;
   const big = SH.flatMap(t => (un[t] || []).filter(p => p[0] >= 28)), unanimous = big.reduce((a, p) => a + p[1] * p[3], 0), total = big.reduce((a, p) => a + p[3], 0);
@@ -966,11 +966,11 @@ function roundsChart(id, task, yLabel) {
   const cs = st.consensus;
   if (cs) {
     const sig = Object.entries(cs.terms).filter(([, v]) => v.plain && v.plain[3] < 0.05);
-    $("#cons-verdict").textContent = sig.length ? "The shape matters" : "No clear effect of the shape";
+    $("#cons-verdict").textContent = sig.length ? "The shape matters" : "No significant difference between shapes";
     $("#cons-verdict").classList.toggle("no", !sig.length);
     const ps = Object.values(cs.terms).map(v => v.plain && v.plain[3]).filter(p => p != null);
     const n2 = cs.other && cs.other.log2_n;
-    $("#cons-stat").textContent = `Statistics, ${span(cs.sizes)} (${cs.runs} runs): ${n2 ? `agreement changes by ${sgn(n2[0])} per doubling of the group (${pf(n2[3])}); ` : ""}${sig.length ? sig.map(([t]) => LAB[t]).join(", ") + " differ from ER." : `no shape differs from ER (smallest ${pf(Math.min(...ps))}).`}`;
+    $("#cons-stat").textContent = `Statistics, ${span(cs.sizes)} (${cs.runs} runs): ${n2 ? `agreement changes by ${sgn(n2[0])} per doubling of the group (${pf(n2[3])}); ` : ""}${sig.length ? sig.map(([t]) => LAB[t]).join(", ") + " differ from ER." : `we did not find statistically significant differences between topologies in consensus performance (each shape against ER: smallest ${pf(Math.min(...ps))}).`}`;
   }
   const vc = at(R.aggregation.values_complete, maxN), sa = at(R.aggregation.sum_accuracy, maxN);
   const single = (D.baseline.aggregation || []).find(p => p[0] === maxN);
@@ -978,10 +978,10 @@ function roundsChart(id, task, yLabel) {
   const as = st.aggregation;
   if (as) {
     const sig = Object.entries(as.terms).filter(([, v]) => v.plain && v.plain[3] < 0.05);
-    $("#agg-verdict").textContent = sig.length ? "The shape matters" : "No clear effect of the shape";
+    $("#agg-verdict").textContent = sig.length ? "The shape matters" : "No significant difference between shapes";
     $("#agg-verdict").classList.toggle("no", !sig.length);
     const n2 = as.other && as.other.log2_n;
-    $("#agg-stat").textContent = `Statistics, ${span(as.sizes)} (${as.runs} runs): ${n2 ? `the share with all 7 values changes by ${sgn(n2[0])} per doubling of the group (${pf(n2[3])}); ` : ""}${sig.length ? sig.map(([t]) => LAB[t]).join(", ") + " differ from ER." : "no shape differs clearly from ER."}`;
+    $("#agg-stat").textContent = `Statistics, ${span(as.sizes)} (${as.runs} runs): ${n2 ? `the share with all 7 values changes by ${sgn(n2[0])} per doubling of the group (${pf(n2[3])}); ` : ""}${sig.length ? sig.map(([t]) => LAB[t]).join(", ") + " differ from ER." : "no shape differs significantly from ER."}`;
   }
   const eg = D.example && D.example.games.aggregation;
   if (eg && eg.answer) {
@@ -1091,7 +1091,7 @@ function replayBlock(task) {
   if (t30.length && Math.max(...t30.map(x => x.limit)) < 0.5) cards.push([`${condLabel(worst)}: every shape breaks`, `With the best-connected 30 % gone, no shape keeps its readout agents connected (the graph allows at most ${f2(Math.max(...t30.map(x => x.limit)))}), and at most ${f2(Math.max(...t30.map(x => x.got)))} arrived.`]);
   $("#break-findings").innerHTML = cards.map(([h, p]) => `<div class="card"><h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join("");
   const an = B.anova || {}, sig = Object.entries(an).filter(([, p]) => p < 0.05);
-  $("#break-verdict").textContent = sig.length ? "The shape matters, clearly" : "No clear effect of the shape";
+  $("#break-verdict").textContent = sig.length ? "The shape matters, clearly" : "No significant difference between shapes";
   // removal lines
   ["random", "targeted"].forEach(mode => {
     const levels = CONDS.filter(k => k.startsWith(mode + "-")).map(k => [+k.split("-")[1], k]);
