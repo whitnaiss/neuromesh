@@ -13,7 +13,7 @@ and lives on this branch only (Dec 7, 2026). The main study is the 285 Qwen3-8B 
 | Jobs | `gpu-short`, 1×H200, `BATCH_SIZE=16`, two bounded chains (`RESUBMIT=3`). Jobs 12384787 (Dec 3, 21:58–23:53), 12384788 (Dec 4, 12:53–14:50), 12389003 (Dec 4, 20:50–22:33) and 12404673 (Dec 5, 00:54–01:41); 6.4 H200-hours in total. Both chains ended by themselves ("nothing left to run") |
 | Validity | All 15 runs completed and scientifically valid. Valid replies: 97.9–100 % per run, mean 99.5 % |
 | Time and tokens | 12–44 min per run on an H200. Qwen3-8B took 3–8 min for the same runs on an L40S, which in the main study was about 2.4 times slower than an H200. DeepSeek averaged 683 output tokens per call, against 89 for Qwen3-8B; 8.7 M tokens in total, against 6.3 M |
-| Results | Explorer `results/deepseek8/`; Drive `neuromesh/explorer/results/deepseek8/` (backed up Dec 7, job 12473200, 0 differences) |
+| Results | Explorer `results/deepseek8/`; Drive `neuromesh/explorer/results/deepseek8/` (backed up Dec 7, job 12473200, 0 differences). Tables and figures from `neuromesh report` (`metrics.csv`, `summary.csv`, `report.md`, `fig_*`), with this write-up, in Drive `neuromesh/explorer/results/report-deepseek/` |
 
 ## Results, run by run
 
@@ -72,8 +72,12 @@ unanimous.
 cd hpc && RESUBMIT=3 MAX_JOBS=8 MODEL=deepseek8 BATCH_SIZE=16 SHARD=1/2 \
   CONFIG=../configs/deepseek_n028_s0.yaml \
   ./submit_chain.sh -p gpu-short --gres=gpu:h200:1 -t 02:00:00 -J nm-ds-1     # and SHARD=2/2
-neuromesh report results/deepseek8 --out results/report-deepseek             # tables (not built yet)
+neuromesh report results/deepseek8 --out results/report-deepseek             # tables and figures (built Dec 7)
 ```
 
 The numbers above come from each run's `summary.json` (`scores`, `validity`, `costs`, `timing`);
-the Qwen3-8B values are from the matching runs in `results/qwen8/`.
+the Qwen3-8B values are from the matching runs in `results/qwen8/`. `neuromesh report` gives the
+same numbers. Its `regression_*.txt` fits nothing (one run per condition), and its note on greedy
+decoding holds for Qwen3-8B only, since DeepSeek samples. It counts 5.6 H200-hours of model time
+inside the runs; the 6.4 hours above are the jobs' wall time, which also counts each job's
+start-up, such as loading the model.
