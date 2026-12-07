@@ -15,6 +15,7 @@ from neuromesh.evaluation import analysis
 from neuromesh.evaluation.analysis import (
     add_structure,
     analyze,
+    baseline_from_metrics,
     baseline_means,
     load_metrics,
     read_table,
@@ -106,6 +107,7 @@ def test_analyze_writes_every_table_and_figure(reference_metrics, tmp_path):
     paths = analyze(reference_metrics, tmp_path, baseline)
     for key in ("summary", "fig1", "fig2", "fig4", "summary_md"):
         assert paths[key].is_file(), key
+    assert paths["fig2"].name == "fig2_topology_effects.png"
     assert "fig3" in paths  # cost panels: tokens are non-zero in reference runs
     assert (tmp_path / "fig1_scaling.pdf").is_file()  # vector copy for print
     metrics = pd.read_csv(tmp_path / "metrics.csv")
@@ -123,9 +125,17 @@ def test_add_structure_leaves_unknown_topologies_empty():
     assert out.loc[1, "average_clustering"] >= 0
 
 
+def test_add_structure_keeps_covariates_already_in_the_table():
+    from neuromesh.evaluation.analysis import COVARIATES
+
+    df = pd.DataFrame({"topology": ["er"], "n": [14], "seed": [0]})
+    df[COVARIATES] = 123.0  # values the runner computed from each run's own graph
+    assert (add_structure(df)[COVARIATES] == 123.0).all().all()
+
+
 def test_baseline_means_accepts_older_files():
     old = pd.DataFrame({"task": ["aggregation"] * 2, "partial_accuracy": [1.0, 6 / 7]})
-    assert baseline_means(old) == {"aggregation": 0.5}
+    assert baseline_means(old) == {("aggregation", "values_complete"): 0.5}
     assert baseline_means(None) == {}
 
 
@@ -158,3 +168,85 @@ def test_analysis_cli_from_logs(tmp_path):
     assert (out / "summary.csv").is_file() and not list(out.glob("*.pdf"))
     # one run per condition: regressions cannot be fitted and say so instead of failing
     assert any("skipped" in p.read_text() for p in out.glob("regression_*.txt"))
+
+
+# --------------------------------------------------------------------------- runner metrics
+def _runner_like(reference_metrics):
+    """Reference metrics shaped like ``neuromesh report``'s metrics.csv: per-run baseline
+    columns, a model column, and two node-removal runs that must stay out of the analysis."""
+    m = reference_metrics.copy()
+    m["model"] = "qwen8"
+    m["removal_mode"] = "none"
+    m["removal_fraction"] = 0.0
+    m["baseline_fidelity"] = np.where(m["task"] == "fact_propagation", 1.0, np.nan)
+    m["baseline_agreement_ratio"] = np.where(m["task"] == "consensus", 1.0, np.nan)
+    m["baseline_picked_initial_majority"] = np.where(m["task"] == "consensus", 0.5, np.nan)
+    m["baseline_values_complete"] = np.where(m["task"] == "aggregation", 0.8, np.nan)
+    m["baseline_sum_accuracy"] = np.where(m["task"] == "aggregation",
+                                          np.where(m["n"] == 14, 0.6, 0.4), np.nan)
+    removed = m[m["task"] == "aggregation"].head(2).assign(
+        removal_mode="targeted", removal_fraction=0.3, values_complete=0.0,
+        baseline_values_complete=0.0)
+    other = m.head(3).assign(model="deepseek8", agreement_ratio=-5.0)
+    return pd.concat([m, removed, other], ignore_index=True)
+
+
+def test_baseline_comes_from_runner_columns_per_n(reference_metrics):
+    base = baseline_from_metrics(_runner_like(reference_metrics))
+    assert base[("aggregation", "sum_accuracy")] == {14: pytest.approx(0.6), 28: pytest.approx(0.4)}
+    # the removal runs (baseline 0.0) are not counted
+    assert base[("aggregation", "values_complete")] == {14: pytest.approx(0.8),
+                                                        28: pytest.approx(0.8)}
+    assert ("fact_propagation", "propagation_delay_t50") not in base  # no single-agent delay
+    assert ("consensus", "agreement_ratio") not in base  # trivially 1.0 for one agent
+    assert baseline_from_metrics(pd.DataFrame({"task": [], "n": []})) == {}
+
+
+def test_analysis_cli_on_runner_metrics(reference_metrics, tmp_path):
+    path = tmp_path / "metrics.csv"
+    _runner_like(reference_metrics).to_csv(path, index=False)
+    out = tmp_path / "out"
+    assert analysis.main(["--metrics", str(path), "--where", "model=qwen8", "--out", str(out),
+                          "--no-pdf"]) == 0
+    md = (out / "analysis_summary.md").read_text()
+    assert "Single-agent baseline: 0.500 (N = 14: 0.600, N = 28: 0.400)" in md
+    assert "With structural covariates" in md and "Rounds until half the facts arrive" in md
+    # one agent always agrees with itself: reported as a note, never drawn as a baseline
+    assert "Single agent picked the initial majority: 0.500" in md
+    metrics = pd.read_csv(out / "metrics.csv")
+    assert set(metrics["model"]) == {"qwen8"}  # the --where filter dropped the other model
+    summary = pd.read_csv(out / "summary.csv")
+    agree = summary[summary["metric"] == "agreement_ratio"]["mean"]
+    assert (agree >= 0).all()  # the filtered-out rows (agreement -5) never reached the summary
+    vc = summary[(summary["metric"] == "values_complete")]
+    assert (vc["mean"] > 0).all()  # removal runs (values_complete 0) are excluded
+    reg = pd.read_csv(out / "regression_coefficients.csv")
+    assert "agreement_ratio" in set(reg["metric"])
+    # intact runs only: the two removal runs (values_complete 0.0) must not enter the
+    # regression, so the reference agents' constant 1.0 is reported as constant
+    assert "values_complete" not in set(reg["metric"])
+    vc = (out / "regression_aggregation_values_complete_topology_only.txt").read_text()
+    assert vc.startswith("skipped") and "constant" in vc
+    for metric in ("propagation_delay_t50", "sum_accuracy"):  # fitted, or skipped with a reason
+        task = "fact_propagation" if metric.startswith("prop") else "aggregation"
+        assert (out / f"regression_{task}_{metric}_topology_only.txt").is_file()
+    assert (out / "fig2_topology_effects.png").is_file()
+
+
+def test_analysis_cli_rejects_bad_filters(reference_metrics, tmp_path):
+    path = tmp_path / "metrics.csv"
+    reference_metrics.to_csv(path, index=False)
+    with pytest.raises(SystemExit):
+        analysis.main(["--metrics", str(path), "--where", "no_such_column=1", "--out",
+                       str(tmp_path / "o")])
+    with pytest.raises(SystemExit):
+        analysis.main(["--metrics", str(path), "--where", "topology=nothing", "--out",
+                       str(tmp_path / "o")])
+
+
+def test_flat_hop_fidelity_is_not_drawn(reference_metrics, tmp_path):
+    m = reference_metrics.copy()
+    for c in [c for c in m.columns if c.startswith("fidelity_hop_") and c[13:].isdigit()]:
+        m[c] = m[c].where(m[c].isna(), 1.0)
+    paths = analyze(m, tmp_path, structure=False, pdf=False)
+    assert "figS_hop" not in paths and not (tmp_path / "figS_fidelity_vs_hop.png").exists()
