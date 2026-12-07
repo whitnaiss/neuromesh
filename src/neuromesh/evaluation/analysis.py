@@ -75,11 +75,15 @@ SCALING_PANELS = [
     ("aggregation", "sum_accuracy", "Sum correct"),
 ]
 #: Single-agent column for each (task, metric): in a baseline CSV as named here, in the
-#: runner's metrics table with a ``baseline_`` prefix.
+#: runner's metrics table with a ``baseline_`` prefix. Consensus has no comparable line: one
+#: agent always "agrees" with itself (agreement 1.0 by definition), so the summary reports
+#: instead whether it picked the initial majority (BASELINE_NOTE).
 BASELINE_COLUMN = {("fact_propagation", "readout_fidelity"): "fidelity",
-                   ("consensus", "agreement_ratio"): "agreement_ratio",
                    ("aggregation", "values_complete"): "values_complete",
                    ("aggregation", "sum_accuracy"): "sum_accuracy"}
+#: Single-agent scores reported in the summary next to a metric, but not drawn as its baseline.
+BASELINE_NOTE = {("consensus", "agreement_ratio"): ("picked_initial_majority",
+                                                    "Single agent picked the initial majority")}
 #: Short labels for the bars of fig4.
 SHORT_LABEL = {"readout_fidelity": "Fact fidelity", "agreement_ratio": "Agreement",
                "values_complete": "All 7 values", "sum_accuracy": "Sum correct"}
@@ -238,6 +242,14 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
     paths["summary"] = out / "summary.csv"
     # a baseline file wins; otherwise the runner's per-run baseline columns, per N
     base: dict = baseline_means(baseline) or baseline_from_metrics(metrics)
+    for (task, metric), (col, label_note) in BASELINE_NOTE.items():  # summary text only
+        col = f"baseline_{col}"
+        if col not in intact:
+            continue
+        rows = intact[intact["task"] == task].dropna(subset=[col])
+        if not rows.empty:
+            by_n = rows.groupby("n")[col].mean()
+            base[("note", task, metric)] = (label_note, {int(n): float(v) for n, v in by_n.items()})
 
     has = set(zip(summary["task"], summary["metric"], strict=True)) if not summary.empty else set()
     panels = [p for p in SCALING_PANELS if (p[0], p[1]) in has]
@@ -259,7 +271,8 @@ def analyze(metrics: pd.DataFrame, out: str | Path, baseline: pd.DataFrame | Non
         hop_cols = [c for c in at.columns if c.startswith("fidelity_hop_") and c[13:].isdigit()]
         hop = at.melt(id_vars=["topology"], value_vars=hop_cols, var_name="hop",
                       value_name="fidelity").dropna()
-        if not hop.empty and hop["fidelity"].std() > 1e-9:  # a flat line at 1.0 says nothing
+        # a flat line at 1.0 says nothing: draw only when some hop loses at least 5 points
+        if not hop.empty and hop["fidelity"].max() - hop["fidelity"].min() >= 0.05:
             hop["hop"] = hop["hop"].str.replace("fidelity_hop_", "").astype(int)
             paths["figS_hop"] = plot_fidelity_vs_hop(
                 hop, out / "figS_fidelity_vs_hop.png", f"Fact Propagation, N = {n_max}", pdf=pdf)
@@ -318,6 +331,11 @@ def write_summary_md(summary: pd.DataFrame, reg: pd.DataFrame, base: dict,
             per_n = (" (" + ", ".join(f"N = {n}: {v:.3f}" for n, v in sorted(b.items())) + ")"
                      if isinstance(b, dict) else "")
             lines += [f"Single-agent baseline: {_overall(b):.3f}{per_n}", ""]
+        note = base.get(("note", task, metric))
+        if note is not None:
+            label_note, value = note
+            per_n = ", ".join(f"N = {n}: {v:.3f}" for n, v in sorted(value.items()))
+            lines += [f"{label_note}: {_overall(value):.3f} ({per_n})", ""]
         ns = sorted(s["n"].unique())
         lines += ["| Topology | " + " | ".join(f"N = {int(n)}" for n in ns) + " |",
                   "|---|" + "---|" * len(ns)]

@@ -180,6 +180,7 @@ def _runner_like(reference_metrics):
     m["removal_fraction"] = 0.0
     m["baseline_fidelity"] = np.where(m["task"] == "fact_propagation", 1.0, np.nan)
     m["baseline_agreement_ratio"] = np.where(m["task"] == "consensus", 1.0, np.nan)
+    m["baseline_picked_initial_majority"] = np.where(m["task"] == "consensus", 0.5, np.nan)
     m["baseline_values_complete"] = np.where(m["task"] == "aggregation", 0.8, np.nan)
     m["baseline_sum_accuracy"] = np.where(m["task"] == "aggregation",
                                           np.where(m["n"] == 14, 0.6, 0.4), np.nan)
@@ -197,6 +198,7 @@ def test_baseline_comes_from_runner_columns_per_n(reference_metrics):
     assert base[("aggregation", "values_complete")] == {14: pytest.approx(0.8),
                                                         28: pytest.approx(0.8)}
     assert ("fact_propagation", "propagation_delay_t50") not in base  # no single-agent delay
+    assert ("consensus", "agreement_ratio") not in base  # trivially 1.0 for one agent
     assert baseline_from_metrics(pd.DataFrame({"task": [], "n": []})) == {}
 
 
@@ -209,6 +211,8 @@ def test_analysis_cli_on_runner_metrics(reference_metrics, tmp_path):
     md = (out / "analysis_summary.md").read_text()
     assert "Single-agent baseline: 0.500 (N = 14: 0.600, N = 28: 0.400)" in md
     assert "With structural covariates" in md and "Rounds until half the facts arrive" in md
+    # one agent always agrees with itself: reported as a note, never drawn as a baseline
+    assert "Single agent picked the initial majority: 0.500" in md
     metrics = pd.read_csv(out / "metrics.csv")
     assert set(metrics["model"]) == {"qwen8"}  # the --where filter dropped the other model
     summary = pd.read_csv(out / "summary.csv")
