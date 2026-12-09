@@ -15,6 +15,9 @@ roles follow the Yeo 7-network brain parcellation.
 > synchronous round engine and model backends (Track B); and the resumable experiment runner with
 > Explorer job scripts (Track D). `hpc/` also holds a standalone neighbour-only consensus prototype
 > on Qwen3-8B. The Qwen3-8B study (285 runs) is complete.
+> **Demo:** [`index.html`](index.html) (served by GitHub Pages from the repository root) replays recorded
+> Qwen3-8B runs with 28 agents round by round, and compares Qwen3-8B with DeepSeek-R1-Distill-Llama-8B at
+> 28 and 112 agents. Its data comes from the local results: `python scripts/build_site.py`.
 > **New here? Read [`EXPLANATION.md`](EXPLANATION.md)** (the project as a story); then
 > [`DOCUMENTATION.md`](DOCUMENTATION.md) (how the commands work, what has been run); full Explorer
 > guide: [`hpc/README.md`](hpc/README.md). What was changed and why:
