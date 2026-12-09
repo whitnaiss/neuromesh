@@ -39,6 +39,8 @@ button[aria-pressed="true"] { border-color: #dedede; color: #fff; background: #2
 button:disabled { opacity: .35; cursor: default; }
 button.round { min-width: 164px; border-color: transparent; color: #f4f4f4; font-weight: 600; }
 button.round:hover { border-color: #3c3c3c; }
+button .alias { color: var(--muted); }
+button[aria-pressed="true"] .alias { color: var(--soft); }
 .row .draw { margin-left: auto; }
 .taskline { margin: 18px 0 0 90px; max-width: 820px; color: var(--soft); font-size: 16px; }
 
@@ -114,9 +116,9 @@ footer { margin: 60px 0 0 18px; color: var(--muted); font-size: 14px; }
   </div>
   <div class="row">
     <span class="lab">Wiring</span>
-    <button data-wiring="ws">Small-world</button>
-    <button data-wiring="er">Random</button>
-    <button data-wiring="yeo_sbm">Brain-like</button>
+    <button data-wiring="ws">Small-world <span class="alias">(WS)</span></button>
+    <button data-wiring="er">Random <span class="alias">(ER)</span></button>
+    <button data-wiring="yeo_sbm">Brain-like <span class="alias">(Yeo-SBM)</span></button>
     <span class="hint" id="wiring-note"></span>
   </div>
   <div class="row">
@@ -146,12 +148,12 @@ footer { margin: 60px 0 0 18px; color: var(--muted); font-size: 14px; }
     </div>
     <div class="pairs">
       <div>
-        <h3>Agree on a vote · 112 agents, Brain-like</h3>
+        <h3>Agree on a vote · 112 agents, Brain-like (Yeo-SBM)</h3>
         <p class="sub">Agents holding the majority vote; each dot is one agent (blue votes 0, amber votes 1)</p>
         <div class="models" id="res-vote"></div>
       </div>
       <div>
-        <h3>Add up numbers · 112 agents, Brain-like</h3>
+        <h3>Add up numbers · 112 agents, Brain-like (Yeo-SBM)</h3>
         <p class="sub">Frontoparietal agents that report the right sum of the 7 values</p>
         <div id="res-sum"></div>
       </div>
@@ -449,10 +451,10 @@ footer { margin: 60px 0 0 18px; color: var(--muted); font-size: 14px; }
     }
     const q = res('qwen8', 112, 'yeo_sbm', 'aggregation')[0], d = res('deepseek8', 112, 'yeo_sbm', 'aggregation')[0];
     $('res-sum').insertAdjacentHTML('beforeend', `<p class="small">Both collect the values (${q.all7} and ${d.all7} of ${q.of} hold all 7); the gap is in the adding up.</p>`);
-    const W3 = [['yeo_sbm', 'Brain-like'], ['ws', 'Small-world'], ['er', 'Random']];
+    const W3 = [['yeo_sbm', 'Brain-like (Yeo-SBM)'], ['ws', 'Small-world (WS)'], ['er', 'Random (ER)']];
     const list = (m, t, f) => W3.map(([w]) => f(res(m, 28, w, t)[0])).join(', ');
     $('res-28').innerHTML =
-      `<p><b>28 agents</b> (${W3.map(x => x[1]).join(', ')}), seed 0.</p>` +
+      `<p><b>28 agents</b>, seed 0, in the order ${W3.map(x => x[1]).join(', ')}.</p>` +
       `<p>Hold the majority vote, of 28: Qwen3-8B <b>${list('qwen8', 'consensus', e => e.count)}</b>; ` +
       `DeepSeek <b>${list('deepseek8', 'consensus', e => e.count)}</b>.</p>` +
       `<p>Right sum, of 4 Frontoparietal agents: Qwen3-8B <b>${list('qwen8', 'aggregation', e => e.sum)}</b>; ` +
