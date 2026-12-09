@@ -2,13 +2,14 @@
 
     python scripts/build_site.py      # default result folders; see --help
 
-The page only replays recorded runs; nothing in it is simulated. For each wiring (Brain-like =
-Yeo-SBM, Small-world = WS, Random = ER) and game (consensus, aggregation) it takes the three
-Qwen3-8B runs at 28 agents (seeds 0-2, the study's three draws): what every agent holds after
-each round, scored with the game's own scorer (a reply that failed validation counts as empty,
-as in scoring), and which messages each round delivered. The results section takes the final
-scores of the matching Qwen3-8B and DeepSeek-R1-Distill-Llama-8B runs at 28 and 112 agents.
-Every replay's last round is checked against the score its run logged.
+The page only replays recorded runs; nothing in it is simulated. It takes every run there is for
+the two models at 28 and 112 agents on the three wirings (Brain-like = Yeo-SBM, Small-world = WS,
+Random = ER) and the two games (consensus, aggregation): Qwen3-8B with seeds 0-2, the study's
+three draws, and DeepSeek-R1-Distill-Llama-8B with seed 0 (28 agents: all three wirings; 112
+agents: Brain-like only). For each run: what every agent holds after each round, scored with the
+game's own scorer (a reply that failed validation counts as empty, as in scoring), and which
+messages each round delivered. Every replay's last round is checked against the score its run
+logged. The results section uses the runs' logged scores.
 
 Only the JSON between the page's ``nm-data`` script tags is rewritten; the page itself is
 written by hand. Read-only on the results.
@@ -17,6 +18,7 @@ written by hand. Read-only on the results.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 from pathlib import Path
@@ -29,8 +31,15 @@ from neuromesh.viz.network import messages_by_round, read_calls, read_instance
 ROOT = Path(__file__).resolve().parents[1]
 WIRINGS = ["yeo_sbm", "ws", "er"]
 TASKS = ["consensus", "aggregation"]
-SEEDS = [0, 1, 2]
+SIZES = [28, 112]
 DATA = re.compile(r'(<script id="nm-data" type="application/json">)(.*?)(</script>)', re.DOTALL)
+
+
+def recorded(model: str, n: int) -> list[tuple[str, int]]:
+    """(wiring, seed) of the runs there are for a model and size."""
+    if model == "qwen8":
+        return [(w, s) for w in WIRINGS for s in (0, 1, 2)]
+    return [(w, 0) for w in (WIRINGS if n == 28 else ["yeo_sbm"])]
 
 
 def run_dir(root: Path, model: str, task: str, wiring: str, n: int, seed: int) -> Path:
@@ -41,18 +50,31 @@ def run_dir(root: Path, model: str, task: str, wiring: str, n: int, seed: int) -
     return d
 
 
-def scores(d: Path) -> dict:
-    return json.loads((d / "summary.json").read_text(encoding="utf-8"))["scores"]
+def summary(d: Path) -> dict:
+    return json.loads((d / "summary.json").read_text(encoding="utf-8"))
+
+
+def bitset(indices: list[int], size: int) -> str:
+    out = bytearray((size + 7) // 8)
+    for i in indices:
+        out[i >> 3] |= 1 << (i & 7)
+    return base64.b64encode(bytes(out)).decode()
 
 
 def replay(d: Path, task: str, seed: int) -> dict:
-    """Agents in ring order (by Yeo network, then id), links, and per round: each agent's vote
-    (0, 1, or -1 for no valid vote) or number of the 7 values it holds correctly, the readout
-    agents' sums (aggregation), and the delivered messages as (sender, recipient) pairs."""
+    """Agents in ring order (by Yeo network, then id) and, per round, a string with one character
+    per agent: its vote (0, 1, or x for no valid vote) or how many of the 7 values it holds
+    correctly; for aggregation also whether each readout agent's sum is right. Links are listed
+    once (a < b); the messages of a round are a bitset over the directed links, bit 2k for
+    a -> b and bit 2k + 1 for b -> a of link k."""
     graph = json.loads((d / "graph.json").read_text(encoding="utf-8"))
     role = {int(node["id"]): node["role"] for node in graph["nodes"]}
     order = sorted(role, key=lambda v: (YEO7.index(role[v]), v))
     ix = {v: i for i, v in enumerate(order)}
+    edges = sorted(sorted((ix[int(a)], ix[int(b)])) for a, b in graph["edges"])
+    directed = {}
+    for k, (a, b) in enumerate(edges):
+        directed[(a, b)], directed[(b, a)] = 2 * k, 2 * k + 1
     inst, calls = read_instance(d), read_calls(d)
     readout = sorted(ix[int(v)] for v in inst.readout_nodes)
     initial = {int(k): v for k, v in inst.initial_state.items()}
@@ -67,66 +89,57 @@ def replay(d: Path, task: str, seed: int) -> dict:
     for r in [0, *sorted(calls)]:
         if task == "consensus":
             vote = [ConsensusTask.vote_of(state(r, v)) for v in order]
-            vals.append([-1 if b is None else b for b in vote])
+            vals.append("".join("x" if b is None else str(b) for b in vote))
         else:
             rows = [AggregationTask().node_scores(inst, state(r, v)) for v in order]
-            vals.append([round(partial * len(YEO7)) for partial, _, _ in rows])
-            sums.append([int(rows[i][1]) for i in readout])
-    msgs = [[i for s, t in pairs if s in ix and t in ix for i in (ix[s], ix[t])]
-            for pairs in messages_by_round(calls)]
+            vals.append("".join(str(round(partial * len(YEO7))) for partial, _, _ in rows))
+            sums.append("".join(str(int(rows[i][1])) for i in readout))
+    msgs = []
+    for pairs in messages_by_round(calls):
+        ids = [directed.get((ix.get(s), ix.get(t))) for s, t in pairs]
+        if None in ids:
+            raise SystemExit(f"{d.name}: a message between agents that are not linked")
+        msgs.append(bitset(ids, 2 * len(edges)))
 
-    logged, last = scores(d), vals[-1]
+    logged, last, n = summary(d)["scores"], vals[-1], len(order)
     if task == "consensus":
-        ours = {"agreement_ratio": max(last.count(0), last.count(1)) / len(last)}
+        ours = {"agreement_ratio": max(last.count("0"), last.count("1")) / n}
     else:
-        ours = {"values_complete": sum(last[i] == len(YEO7) for i in readout) / len(readout),
-                "sum_accuracy": sum(sums[-1]) / len(readout)}
+        ours = {"values_complete": sum(last[i] == "7" for i in readout) / len(readout),
+                "sum_accuracy": sums[-1].count("1") / len(readout)}
     for key, value in ours.items():
         if abs(value - logged[key]) > 1e-9:
             raise SystemExit(f"{d.name}: last round gives {key} = {value}, the run logged "
                              f"{logged[key]}")
-    out = {"seed": seed, "ids": order, "role": [YEO7.index(role[v]) for v in order],
-           "edges": sorted(sorted((ix[int(a)], ix[int(b)])) for a, b in graph["edges"]),
-           "readout": readout, "val": vals, "msg": msgs}
+    out = {"seed": seed, "ids": order, "role": "".join(str(YEO7.index(role[v])) for v in order),
+           "edges": [i for e in edges for i in e], "readout": readout, "val": vals, "msg": msgs}
     if task == "aggregation":
         out["sum"] = sums
     return out
 
 
 def final(d: Path, task: str) -> dict:
-    s = scores(d)
-    n = json.loads((d / "summary.json").read_text(encoding="utf-8"))["n"]
+    """The run's logged final score, as counts."""
+    s = summary(d)
+    sc, n = s["scores"], s["n"]
     if task == "consensus":
-        return {"agree": round(s["agreement_ratio"], 4), "of": n,
-                "count": round(s["agreement_ratio"] * n), "unanimous": bool(s["consensus_reached"])}
-    k = int(s["n_readout"])
-    return {"sum": round(s["sum_accuracy"] * k), "all7": round(s["values_complete"] * k), "of": k}
-
-
-def final_112(d: Path, task: str) -> dict:
-    """Final scores plus the last round itself: every agent's vote in ring order (consensus) or
-    whether each readout agent's sum is right (aggregation)."""
-    last = replay(d, task, 0)
-    out = final(d, task)
-    if task == "consensus":
-        out.update(role=last["role"], vote=last["val"][-1])
-    else:
-        out["sums"] = last["sum"][-1]
-    return out
+        return {"count": round(sc["agreement_ratio"] * n), "of": n}
+    k = int(sc["n_readout"])
+    return {"sum": round(sc["sum_accuracy"] * k), "all7": round(sc["values_complete"] * k), "of": k}
 
 
 def build(qwen: Path, deepseek: Path) -> dict:
-    runs = {f"{w}/{t}": [replay(run_dir(qwen, "qwen8", t, w, 28, s), t, s) for s in SEEDS]
-            for w in WIRINGS for t in TASKS}
-    n28 = {w: {t: {"qwen": final(run_dir(qwen, "qwen8", t, w, 28, 0), t),
-                   "deepseek": final(run_dir(deepseek, "deepseek8", t, w, 28, 0), t)}
-               for t in TASKS} for w in WIRINGS}
-    n112 = {t: {"qwen": final_112(run_dir(qwen, "qwen8", t, "yeo_sbm", 112, 0), t),
-                "deepseek": final_112(run_dir(deepseek, "deepseek8", t, "yeo_sbm", 112, 0), t),
-                "qwen_other_seeds": [final(run_dir(qwen, "qwen8", t, "yeo_sbm", 112, s), t)
-                                     for s in (1, 2)]}
-            for t in TASKS}
-    return {"roles": list(YEO7), "runs": runs, "results": {"n28": n28, "n112": n112}}
+    roots = {"qwen8": qwen, "deepseek8": deepseek}
+    runs, results = {}, {}
+    for model, root in roots.items():
+        for n in SIZES:
+            for wiring, seed in recorded(model, n):
+                for task in TASKS:
+                    d = run_dir(root, model, task, wiring, n, seed)
+                    key = f"{model}/{n}/{wiring}/{task}"
+                    runs.setdefault(key, []).append(replay(d, task, seed))
+                    results.setdefault(key, []).append(final(d, task))
+    return {"roles": list(YEO7), "runs": runs, "results": results}
 
 
 def main() -> None:
