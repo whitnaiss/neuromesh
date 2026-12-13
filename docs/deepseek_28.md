@@ -1,7 +1,9 @@
-# DeepSeek-R1-Distill-Llama-8B at 28 and 112 agents (side experiment)
+# DeepSeek-R1-Distill-Llama-8B at 28 and 112 agents (exploratory experiment)
 
-A side experiment we ran out of interest. It is **not part of the main study or the final report**
-and lives on this branch only (Dec 7, 2026; two runs at 112 agents added on Dec 8). The main study is the 285 Qwen3-8B runs on `main`.
+An exploratory experiment with a reasoning model of the same size as Qwen3-8B, run on the same graphs,
+roles and task instances (seed 0; 15 runs at 28 agents on Dec 3–5, 2026, and two at 112 agents on
+Dec 7–8). The final report ([`final_report_docs/main.pdf`](../final_report_docs/main.pdf),
+Section 3.4) presents it as preliminary single runs. The main study is the 285 Qwen3-8B runs.
 
 ## What was run
 
