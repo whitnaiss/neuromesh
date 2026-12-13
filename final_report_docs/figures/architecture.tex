@@ -1,0 +1,35 @@
+% Figure 1: NeuroMesh architecture and how a run executes on the Explorer cluster.
+% Included from main.tex with \input{figures/architecture}. Needs the TikZ libraries
+% arrows.meta, positioning, fit and backgrounds (loaded in main.tex).
+\begin{tikzpicture}[
+    box/.style={draw=black!55, rounded corners=2pt, fill=white, align=center,
+                font=\footnotesize, text width=3.86cm, minimum height=0.98cm, inner sep=2.5pt},
+    arr/.style={-{Stealth[length=1.8mm]}, semithick, black!75},
+    node distance=0.34cm and 0.44cm]
+  % row 1: preparing a run
+  \node[box, fill=black!4] (cfg)   {\textbf{Configuration (YAML)}\\sizes, topologies, tasks, seeds, model};
+  \node[box, right=of cfg] (run)   {\textbf{Experiment runner}\\checkpoint and resume;\\bounded Slurm job chains};
+  \node[box, right=of run] (graph) {\textbf{Graph and roles}\\5 topologies, mean degree 4\\$N/7$ agents per Yeo role};
+  \node[box, right=of graph] (task){\textbf{Task instance}\\facts, votes or values with\\an exact answer key};
+  % row 2: executing and scoring it
+  \node[box, below=of graph] (eng) {\textbf{Round engine}\\10 synchronous rounds\\neighbour-only messages};
+  \node[box, below=of task] (llm)  {\textbf{LLM backend (one GPU)}\\Qwen3-8B, DeepSeek-R1-8B\\Transformers, batch of 16};
+  \node[box, below=of run] (logs)  {\textbf{Run logs}\\every call (JSONL): reply,\\parsed state, tokens};
+  \node[box, below=of cfg, fill=black!4] (eval) {\textbf{Evaluation}\\scores, 95\% CIs, regression,\\report, demo};
+  % the part that runs on the cluster
+  \begin{scope}[on background layer]
+    \node[draw=blue!45!black, dashed, rounded corners=4pt, fill=blue!4, inner sep=4pt,
+          fit=(run)(graph)(task)(eng)(llm)(logs), label={[font=\footnotesize\itshape,
+          text=blue!45!black, anchor=south, yshift=-1.5pt]north:Explorer HPC cluster: Slurm
+          jobs on one NVIDIA L40S or H200 GPU}] (hpc) {};
+  \end{scope}
+  % data flow
+  \draw[arr] (cfg) -- (run);
+  \draw[arr] (run) -- (graph);
+  \draw[arr] (graph) -- (task);
+  \draw[arr] (graph) -- (eng);
+  \draw[arr] ([xshift=0.4cm]task.south west) -- (eng.north east);
+  \draw[{Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}, semithick, black!75] (eng) -- (llm);
+  \draw[arr] (eng) -- (logs);
+  \draw[arr] (logs) -- (eval);
+\end{tikzpicture}
