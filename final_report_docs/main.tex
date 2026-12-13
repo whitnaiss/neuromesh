@@ -1,0 +1,182 @@
+% NeuroMesh final report (CS 5130, Fall 2026).
+% Build: latexmk -pdf main.tex   (pdfLaTeX + BibTeX; Times via newtx)
+\documentclass[11pt,letterpaper]{article}
+
+% ------------------------------------------------------------------ packages
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}          % Times (metric-compatible with Times New Roman)
+\usepackage[margin=0.75in]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{etoolbox}
+\usepackage{multicol}
+\usepackage{wrapfig}
+\usepackage{cite}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!55!black]{hyperref}
+
+% ------------------------------------------------------------------ layout
+\titleformat{\section}{\normalsize\bfseries}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{5pt plus 2pt minus 1pt}{2pt plus 1pt}
+\titleformat{\subsection}{\normalsize\bfseries\itshape}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{3.5pt plus 1pt minus 1pt}{1pt}
+\setlist{itemsep=0.5pt,topsep=1pt,parsep=0pt,leftmargin=1.1em}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\AtBeginEnvironment{thebibliography}{\footnotesize}
+\apptocmd{\thebibliography}{\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}}{}{}
+
+\begin{document}
+
+% ------------------------------------------------------------------ title
+\begin{center}
+  {\Large\bfseries NeuroMesh: Brain-Inspired Multi-Agent Networks}\\[2pt]
+  {\large Effects of Scale and Topology on Collective Information Processing in LLM Agents}\\[6pt]
+  Mihir Mathur \qquad Yutong Dai \qquad Armman Jhamb \qquad Andrew Blaze Pitta\\[1pt]
+  {\small CS 5130 Final Report, Fall 2026 $\cdot$ Northeastern University $\cdot$
+  GitHub: \url{https://github.com/whitnaiss/neuromesh}}
+\end{center}
+\suppressfloats[t]   % keep figures below the title on page 1
+
+% ------------------------------------------------------------------ summary
+\section*{Summary}
+When a group of large language model (LLM) agents is too large for every agent to read every other agent, they must communicate through a sparse network whose wiring is a design choice. NeuroMesh measures whether this wiring matters. We place 7 to 112 copies of Qwen3-8B on five graphs with the same mean degree (random, small-world, hub-based, modular, and a brain-like block model built from human structural connectivity), give them the roles of the seven Yeo functional brain networks, and let them exchange JSON messages only with their neighbours for ten rounds on three tasks: spreading facts, reaching consensus and aggregating numbers. In 285 runs (three seeds per condition) on a university GPU cluster, the wiring changed how fast facts spread and how networks failed when agents were removed, but we found no statistically significant wiring differences in agreement or in collecting the numbers. Agreement decreased with network size. Agents collected the numbers reliably but rarely added them correctly; in single exploratory runs, a reasoning model of the same size (DeepSeek-R1-Distill-Llama-8B) did.
+
+% ------------------------------------------------------------------ 1
+\section{Introduction}
+Most multi-agent LLM systems connect a few agents that all see each other's messages; at larger scale each agent can only message a few neighbours, so the communication topology must be chosen~\cite{qian2025scaling,grotschla2025agentsnet}. Network science predicts that topology affects how fast information spreads~\cite{watts1998collective} and how robust a network is to failures and attacks~\cite{barabasi1999emergence,albert2000error}, and the brain is a sparse network that integrates specialised information efficiently~\cite{bullmore2009complex}. NeuroMesh tests this for LLM agents in a controlled setting in which only the wiring changes. We ask whether the wiring changes task performance, focusing on 28 and 112 agents (RQ1); how performance and cost change with size (RQ2); how robust each wiring is to agent removal (RQ3); and, preliminarily, whether a reasoning model changes the results (RQ4).
+
+% ------------------------------------------------------------------ 2
+\section{Architecture and Methodology}
+
+\subsection{System architecture}
+NeuroMesh is a tested Python package with four parts: graphs and roles, tasks and evaluation, the agent engine with its model backends, and the experiment runner (Fig.~\ref{fig:arch}). The runner expands a YAML configuration into runs; for each run, the graph module builds the network and assigns roles, the task module creates an instance with an exact answer key, and the round engine calls the model once per agent per round. Models run in-process with Hugging Face Transformers~\cite{wolf2020transformers} on PyTorch~\cite{paszke2019pytorch}, generating 16 prompts per batch on one GPU. Every call is logged (raw reply, parsed state, tokens, validity), and all scores are recomputed from these logs. Runs execute as Slurm~\cite{yoo2003slurm} jobs on Northeastern University's Explorer cluster on NVIDIA L40S or H200 GPUs; job chains resubmit themselves a bounded number of times, and an interrupted run resumes from its last completed round.
+
+\begin{figure}[tb]
+  \centering
+  \input{figures/architecture}
+  \caption{NeuroMesh architecture. Each run chain executes as a Slurm job on one GPU of the Explorer cluster; every score is recomputed from the logged calls.}
+  \label{fig:arch}
+\end{figure}
+
+\subsection{Agents, roles and topologies}
+In each of ten synchronous rounds, every agent receives its role, the task rules, its private information, its current state, the messages its neighbours sent in the previous round and its last three rounds, and returns one JSON object with its \emph{state} (current answer) and \emph{messages} of at most 80 words for its neighbours. Messages are delivered only after all agents have replied, so information moves at most one link per round. An invalid reply gets one retry; if that fails, the agent's state for the round counts as empty. Each agent plays one of the seven Yeo networks~\cite{yeo2011organization} ($N/7$ agents per role): Visual agents receive the inputs, and Frontoparietal agents are the \emph{readout} agents whose states are scored.
+
+All graphs are connected and have exactly $2N$ links (mean degree 4): \textbf{random} (ER)~\cite{erdos1959random}; \textbf{small-world} (WS), a ring lattice with rewiring probability 0.1~\cite{watts1998collective}; \textbf{hub-based} (BA), preferential attachment adjusted to mean degree 4~\cite{barabasi1999emergence}; \textbf{modular}, a seven-block stochastic block model~\cite{holland1983stochastic} with within-block pairs ten times as likely to be linked; and \textbf{brain-like} (Yeo-SBM), the same block model with between-block link counts proportional to a $7\times7$ matrix that we derived from the group-average structural connectome of the Human Connectome Project~\cite{vanessen2013wu}, distributed with the ENIGMA Toolbox~\cite{lariviere2021enigma} on the Schaefer-200 parcellation~\cite{schaefer2018local}. Roles are shuffled per seed in ER, WS and BA and follow the blocks in the block models. Graphs are built with NetworkX~\cite{hagberg2008exploring}.
+
+\subsection{Tasks and metrics}
+All task content is invented, so answers cannot come from the model's training data.
+\begin{itemize}
+  \item \textbf{Fact propagation:} five fictional facts with 4-digit codes start at the Visual agents. \emph{Readout fidelity} is the share of codes the readout agents hold at the end; \emph{$t_{50}$} is the first round in which they hold half of the codes on average (lower is faster).
+  \item \textbf{Consensus:} every agent starts with a private vote of 0 or 1 (never unanimous). \emph{Agreement} is the share of agents in the larger vote bloc at the end; invalid votes count as disagreeing.
+  \item \textbf{Aggregation}, a hidden-profile task~\cite{stasser1985pooling}: each role group holds a secret integer (10--99), and the readout agents must report all seven values and their sum. We score the share of readout agents with \emph{all 7 values} correct and, separately, with the \emph{correct sum}, which separates communication failures from arithmetic failures.
+\end{itemize}
+A \emph{single-agent baseline} gives one agent of the same model all task information in one prompt.
+
+\subsection{Experiments and statistics}
+\textbf{Experiment 1} (225 runs) crosses five sizes ($N = 7$, 14, 28, 56, 112), five topologies and three tasks with three seeds, using Qwen3-8B~\cite{yang2025qwen3} with greedy decoding, its thinking mode disabled and at most 400 new tokens per reply. \textbf{Experiment 2} (60 runs) repeats aggregation at $N = 112$ after removing 10\% or 30\% of the agents, at random or by repeatedly removing the highest-degree agent~\cite{albert2000error}, with three seeds. \textbf{Experiment 3} (17 runs) reruns the seed-0 instances of Experiment 1 at $N = 28$ (all 15 conditions) and at $N = 112$ (Yeo-SBM, consensus and aggregation) with DeepSeek-R1-Distill-Llama-8B~\cite{deepseek2025r1}, a distillation of DeepSeek-R1 into Llama~3.1~8B~\cite{grattafiori2024llama3} that writes out its reasoning (up to 1{,}280 tokens) and samples at temperature 0.6. For Experiments 1 and 2 we report means over seeds; for $N \geq 14$ we fit, per score, an ordinary least-squares regression on $\log_2 N$ and topology (ER as reference) with robust (HC1) standard errors. Experiment 3 has one run per condition and is reported without statistical tests.
+
+% ------------------------------------------------------------------ 3
+\section{Results}
+
+\subsection{Validity, compute and cost}
+All 285 Qwen3-8B runs and all 17 DeepSeek runs passed our validity rule (at least 80\% valid replies overall and in the last round); 99.75\% of Qwen3-8B replies were valid. The Qwen3-8B study made 153{,}673 LLM calls (221 million tokens) in 38 GPU-hours of model time, and the project used 57.8 GPU-hours in total. Rerunning three H200 runs on an L40S changed individual outcomes but not the mean (share of readouts with all values 0.20 vs.\ 0.18), so the GPU type adds run-to-run noise rather than a systematic shift. Token use grew linearly with size, at about 15{,}000 tokens per agent per run (1.68 million per 112-agent run, 94\% of them prompt tokens), and hubs concentrated load: the longest prompt in BA graphs reached about 6{,}000 tokens at $N = 112$, against about 2{,}200 in WS graphs.
+
+\subsection{Topology at 28 and 112 agents (repeated experiments)}
+Facts reached the readout agents on every topology (readout fidelity 1.00 in all 28- and 112-agent runs); the topology changed only the speed (Table~\ref{tab:main}). In the regression, all four structured topologies were slower than random (Yeo-SBM $+0.92$ rounds, modular $+0.75$, BA $+0.58$, WS $+0.50$; all $p < 0.01$). Consensus raised agreement only modestly above the starting majority (0.58 at $N = 28$, 0.55 at $N = 112$): no run with 28 or more agents became unanimous, whereas 9 of 15 seven-agent runs did, and agreement fell by 0.04 per doubling of $N$ ($p = 0.03$). We found no statistically significant topology differences in agreement or in the share of readouts with all seven values (all $p > 0.05$). Correct sums were rare on every topology and far below the single agent (0.73 and 0.67). BA graphs had more correct sums ($+0.29$, $p = 0.008$), but this difference rests on a few runs (SD 0.47 at $N = 112$) and was not significant once path length, clustering, maximum degree and input--readout distance were controlled for. The brain-like topology was not significantly better than random on any task. Wrong sums also spread: of the 434 readout agents (all sizes) holding all seven values correctly, 363 reported a wrong sum, and 57\% of these sums had appeared in a neighbour's message in the previous round.
+
+\begin{table}[tb]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \caption{Experiment 1, Qwen3-8B: mean $\pm$ SD over three seeds at $N = 28$ and $N = 112$. $t_{50}$: rounds until the readout agents hold half of the facts (lower is faster). Readout fidelity was 1.00 in all of these runs. A single agent given all the information had all 7 values right in every instance and the correct sum in 0.73 ($N=28$) and 0.67 ($N=112$) of them.}
+  \label{tab:main}
+  \begin{tabular}{lcccccccc}
+    \toprule
+    & \multicolumn{2}{c}{$t_{50}$ (rounds)} & \multicolumn{2}{c}{Agreement} & \multicolumn{2}{c}{All 7 values} & \multicolumn{2}{c}{Correct sum} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+    Topology & $N=28$ & $N=112$ & $N=28$ & $N=112$ & $N=28$ & $N=112$ & $N=28$ & $N=112$ \\
+    \midrule
+    Random (ER)          & $2.00\pm0.00$ & $2.00\pm0.00$ & $0.81\pm0.11$ & $0.67\pm0.09$ & $1.00\pm0.00$ & $0.90\pm0.04$ & $0.00\pm0.00$ & $0.02\pm0.04$ \\
+    Small-world (WS)     & $2.33\pm0.58$ & $2.67\pm0.58$ & $0.57\pm0.09$ & $0.73\pm0.04$ & $0.83\pm0.14$ & $0.79\pm0.16$ & $0.17\pm0.29$ & $0.21\pm0.26$ \\
+    Hub-based (BA)       & $3.00\pm0.00$ & $2.67\pm0.58$ & $0.73\pm0.22$ & $0.73\pm0.18$ & $0.92\pm0.14$ & $0.98\pm0.04$ & $0.08\pm0.14$ & $0.50\pm0.47$ \\
+    Modular              & $3.00\pm0.00$ & $3.00\pm0.00$ & $0.77\pm0.18$ & $0.60\pm0.14$ & $1.00\pm0.00$ & $0.98\pm0.04$ & $0.00\pm0.00$ & $0.08\pm0.14$ \\
+    Brain-like (Yeo-SBM) & $3.00\pm0.00$ & $3.00\pm0.00$ & $0.76\pm0.11$ & $0.58\pm0.05$ & $1.00\pm0.00$ & $0.94\pm0.00$ & $0.00\pm0.00$ & $0.04\pm0.07$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Robustness at 112 agents (repeated experiments)}
+Removing agents produced the clearest topology differences (Table~\ref{tab:robust}). Random removal of 10\% of the agents left ER, BA and modular networks nearly unaffected but reduced WS to 0.51 and Yeo-SBM to 0.63 of readouts with all values, although the damaged graphs still allowed almost every readout to collect all values within ten rounds (values in brackets). WS graphs have the longest paths (5.15 links on average at $N = 112$, against 3.0--3.6 for the others), and removal lengthens them further. Removing the 10\% highest-degree agents reduced BA from 0.98 to 0.20, consistent with the attack vulnerability of hub-dominated networks~\cite{albert2000error}; the damaged BA graphs allowed at most 0.59. At 30\% targeted removal every topology failed (at most 0.03), mostly because the graphs fragmented.
+
+\begin{table}[tb]
+  \centering
+  \footnotesize
+  \caption{Experiment 2, Qwen3-8B, aggregation at $N = 112$: share of readout agents holding all seven values after agent removal (mean over three seeds). In brackets: the share the damaged graph allows, i.e.\ readout agents that can still reach all seven values within ten rounds.}
+  \label{tab:robust}
+  \begin{tabular}{lccccc}
+    \toprule
+    Agents removed & Random (ER) & Small-world (WS) & Hub-based (BA) & Modular & Brain-like (Yeo-SBM) \\
+    \midrule
+    none           & 0.90 (1.00) & 0.79 (1.00) & 0.98 (1.00) & 0.98 (1.00) & 0.94 (1.00) \\
+    10\% random    & 0.95 (1.00) & 0.51 (1.00) & 0.98 (1.00) & 0.98 (0.98) & 0.63 (0.95) \\
+    30\% random    & 0.67 (0.93) & 0.17 (0.93) & 0.84 (1.00) & 0.72 (0.97) & 0.60 (0.97) \\
+    10\% targeted  & 0.84 (1.00) & 0.40 (1.00) & 0.20 (0.59) & 0.71 (0.93) & 0.70 (0.98) \\
+    30\% targeted  & 0.03 (0.07) & 0.00 (0.42) & 0.00 (0.00) & 0.00 (0.19) & 0.00 (0.00) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Qwen3-8B versus DeepSeek (preliminary single runs)}
+\begin{wraptable}{r}{0.5\textwidth}
+  \vspace{-10pt}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \caption{Experiment 3: Qwen3-8B (Q) and DeepSeek-R1-Distill-Llama-8B (D) on identical graphs and task instances (seed 0, one run per cell, no statistical test).}
+  \label{tab:deepseek}
+  \begin{tabular}{llcccccc}
+    \toprule
+    & & \multicolumn{2}{c}{Agreement} & \multicolumn{2}{c}{All 7 values} & \multicolumn{2}{c}{Correct sum} \\
+    \cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(lr){7-8}
+    $N$ & Topology & Q & D & Q & D & Q & D \\
+    \midrule
+    28  & ER      & 0.86 & 1.00 & 1.00 & 1.00 & 0.00 & 1.00 \\
+    28  & WS      & 0.50 & 1.00 & 0.75 & 1.00 & 0.00 & 1.00 \\
+    28  & BA      & 0.68 & 1.00 & 1.00 & 1.00 & 0.00 & 1.00 \\
+    28  & Modular & 0.57 & 0.79 & 1.00 & 1.00 & 0.00 & 1.00 \\
+    28  & Yeo-SBM & 0.86 & 0.50 & 1.00 & 1.00 & 0.00 & 1.00 \\
+    112 & Yeo-SBM & 0.62 & 0.90 & 0.94 & 0.88 & 0.13 & 0.94 \\
+    \bottomrule
+  \end{tabular}
+  \vspace{-8pt}
+\end{wraptable}
+On identical graphs and task instances, DeepSeek reported the correct sum at all 20 readout agents of the five 28-agent runs and at 15 of 16 readout agents at $N = 112$, compared with 0 of 20 and 2 of 16 for Qwen3-8B (Table~\ref{tab:deepseek}). Given all seven values in one prompt, DeepSeek summed all six instances correctly and Qwen3-8B two. Its logged reasoning adds the numbers step by step (e.g., ``23 + 42 = 65, 65 + 88 = 153, \ldots, 286 + 70 = 356''), in line with the known benefit of written-out reasoning for arithmetic~\cite{wei2022chain}. Both models collected the values about equally often and had identical $t_{50}$ on all five 28-agent graphs; consensus differed in both directions. DeepSeek produced 7.7 times more output tokens per reply, and its runs took 2--9 times longer. Because these are single sampled runs, and DeepSeek also differs from Qwen3-8B in its base model, we treat them as preliminary observations, not established effects.
+
+% ------------------------------------------------------------------ 4
+\section{Limitations}
+Three seeds per condition give wide intervals, so a non-significant difference is not evidence that there is none. We studied one main model (greedy decoding, thinking disabled); the DeepSeek results are single sampled runs of a model that also has a different base model. Mean degree (4) and the number of rounds (10) were fixed. Roles follow the blocks in the block models but are shuffled elsewhere, so block versus non-block comparisons mix topology and role placement. GPU types were not balanced across topologies in the 112-agent block. All tasks are synthetic.
+
+% ------------------------------------------------------------------ 5
+\section{Individual Contributions}
+Based on the repository's commits and pull requests and on our progress report.
+\begin{itemize}
+  \item \textbf{Mihir Mathur} (graphs and network data): implemented the five topology generators with matched mean degree, including the modular and Yeo-SBM models and the derived $7\times7$ connectivity matrix, balanced role assignment, random and targeted node removal, structural metrics and positional covariates, the graph-level robustness analysis, and the mock end-to-end integration test (pull requests \#1--\#4).
+  \item \textbf{Yutong Dai} (tasks and evaluation): created the initial repository skeleton (package layout, continuous integration, shared interfaces); designed and implemented the three tasks with automatic scoring, the single-agent baseline, the log-based evaluation pipeline with rule-based reference agents and its tests, and the statistical analysis with confidence intervals and topology and covariate regressions (pull requests \#5, \#8, \#11).
+  \item \textbf{Armman Jhamb} (agent protocol and prompts): drafted the agents' JSON message protocol and the role prompts for the seven networks, as recorded in our progress report; this design (state plus messages, an 80-word cap) was carried into the final agent engine.
+  \item \textbf{Andrew Blaze Pitta} (HPC infrastructure, inference and experiments): built the Slurm job scripts and environment for running LLM agents on Explorer GPUs and the first neighbour-only Qwen3-8B prototype (pull requests \#6, \#7); implemented the synchronous round engine, the model backends with in-process batched inference for Qwen3-8B and DeepSeek (2.3 times faster than unbatched generation at equal reply validity), prompt revisions based on pilot failures, and the resumable experiment runner with bounded job chains and validity checks (pull request \#10). Andrew executed and validated all experiments (the 285-run Qwen3-8B study on L40S and H200 GPUs, the cross-GPU check and the 17 DeepSeek runs; 57.8 GPU-hours), and built the results report (pull request \#10) and the interactive demo (pull requests \#12--\#14).
+\end{itemize}
+
+% ------------------------------------------------------------------ references
+\begin{multicols}{2}
+\bibliographystyle{ieeetr}
+\bibliography{references}
+\end{multicols}
+
+\end{document}

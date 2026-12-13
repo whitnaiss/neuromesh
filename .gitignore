@@ -28,3 +28,19 @@ __pycache__/
 *.pyc
 .env
 *.key
+
+# local course documents, design references and notes (not part of the project)
+NEUROMESH_CLAUDE_MASTER_PLAN.md
+NeuroMesh_Team_Task_Allocation.pdf
+Progress Report.pdf
+Project Proposal.pdf
+ui concept.png
+
+# LaTeX build files of the final report (its source and main.pdf are tracked)
+final_report_docs/*.aux
+final_report_docs/*.bbl
+final_report_docs/*.blg
+final_report_docs/*.fdb_latexmk
+final_report_docs/*.fls
+final_report_docs/*.log
+final_report_docs/*.synctex.gz
