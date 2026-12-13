@@ -1,0 +1,18 @@
+# DeepSeek-R1-Distill-Llama-8B at 112 agents (decided Dec 7): Yeo-SBM, seed 0, consensus and
+# aggregation = 2 runs, on the H200 only. A follow-up to the 15 runs at 28 agents
+# (deepseek_n028_s0.yaml): does DeepSeek's aggregation advantage hold at four times the size, and
+# what does size do to its consensus? Yeo-SBM because it is the brain-based shape. The graphs,
+# roles and task instances are the same as in the Qwen3-8B runs at 112 agents with seed 0, so the
+# two models can be compared run by run. Same profile and settings as at 28 agents.
+#   cd hpc && RESUBMIT=2 MAX_JOBS=4 MODEL=deepseek8 BATCH_SIZE=16 SHARD=1/2 \
+#     CONFIG=../configs/deepseek_n112_s0.yaml \
+#     ./submit_chain.sh -p gpu-short --gres=gpu:h200:1 -t 02:00:00 -J nm-ds112-1   (and SHARD=2/2)
+name: deepseek_n112_s0
+topologies: [yeo_sbm]
+scales: [112]
+tasks: [consensus, aggregation]
+seeds: [0]
+rounds: 10
+mean_degree: 4
+history_rounds: 3
+llm: {backend: hf_local, model: deepseek8}
